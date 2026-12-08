@@ -198,3 +198,18 @@
 - 已生成 benchmarks/trace-demo.jsonl（8请求、seed42、共享请求0.5、间隔100ms），仅输入清单，未发压；分组按字符，未验证 tokenizer/KV。metadata记录运行时/生成器和取整后实际比例。
 - docs/m0-trace-task.md 写明格式、取舍与下一任务。用户下一小任务为顺序重放：识别 metadata/request、调用 run_request、关联 trace_request_id、保存每请求终态与时间。先固定并发1闭环，不按计划偏移宣称开放环。
 - 同时保留后续固定并发/开放环、固定种子直连原始结果和性能基线，M0尚未整体完成。无性能提升或知识独立掌握结论，无提交/推送，personal-memo.md未修改。
+
+## 2026-12-08：M0.3c 顺序重放脚手架
+
+- 重新读取交接与现有client/trace；按小任务协作说明调用链、输出结构和闭环边界。先写8项test_replayer测试，确认缺模块，再创建replayer.py。
+- 已辅助实现trace全量有界校验、ID/偏移/API子集校验、原始字节hash、运行metadata/summary、公开mock配置声明、参数检查、拒绝覆盖和CLI；核心replay_requests明确未实现，交给用户完成。
+- 运行benchmarks全套31项：原23项与新增4项前置检查通过，新增4个核心方法尚未通过（CLI1 failure，HTTP错误/截断、成功、超时/取消等子用例共5 errors），均对应NotImplementedError；没有跳过或掩盖。
+- 结果可能只留metadata/部分结果且没有summary，已在任务与README说明未完成语义，不当作原始基线。没有创建长期服务、提交/推送或覆盖用户personal-memo.md。
+- 用户下一项仅填replay_requests：counts初始化 → 记录实际开始 → run_request → 记录实际结束 → write_record → 累计status → 返回counts。目标benchmarks31+worker33共64项通过，然后实际重放8请求并保存参数/原始结果。
+- 仍无固定并发或开放环发压、无性能结果；知识独立掌握状态无新增验收结论。
+
+## 2026-12-08：顺序重放循环示范
+
+- 读取用户当前循环：已开始遍历和调用 client，但未保存 run_request 返回值、结束时刻、JSONL记录与counts返回，尚未完整实现。
+- 按用户要求提供完整 replay_requests 示例，仅在内存中替换参考函数运行7项重放API验收，全部通过；CLI子进程测试未包含，原用户文件未改，未声明整个项目通过。
+- 讲解counts按终态初始化、保留measurement、使用相对单调时刻、逐请求写入并累计、循环外return。下一项是用户补全文件后运行benchmarks31项与worker33项，再实际保存8请求重放结果。

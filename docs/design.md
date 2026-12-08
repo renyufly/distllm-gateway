@@ -206,3 +206,9 @@ iter_sse_data 负责 64 KiB 事件/1 MiB 总体限制、CRLF/注释/多行 data�
 导师辅助实现 trace_generator.py：metadata 首行 + 请求 JSONL，局部 RNG、确定 ID、计划到达偏移、请求级共享分组。共享前缀按字符构造，输入等字符长度不等 token 长度；不声明缓存命中。floor(count*ratio) 后报告实际请求比例。生成器/运行时版本与文件 hash 用于复现，CLI 排他创建输出，不覆盖原文件。
 
 新增 7 项测试通过，当前合计 56 项通过。8 请求示例仅为合成输入，不是性能结果。下一项顺序重放固定并发1，与真正开放环分开，见 m0-trace-task.md。
+
+## 2026-12-08 M0.3c 重放脚手架
+
+先写8项replayer验收并确认缺模块，再创建 replayer.py。load_trace全量有界校验原始JSONL并记录字节hash，错误输入不发请求/创建结果；输出排他创建，首行运行信息，逐请求结果，末行完整终态汇总。endpoint仅保存hash标识，worker参数声明标记未远程验证，不复制payload。
+
+核心 replay_requests 留给用户完成顺序调用、实际时刻和状态计数；不另写HTTP/SSE，不按arrival_offset_ms发压。benchmarks现31项中27通过、4项核心验收未完成。运行中异常允许留下没有summary的部分文件，不能当完整实验；下一最小任务见 m0-replay-task.md。

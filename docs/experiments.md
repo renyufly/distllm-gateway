@@ -190,3 +190,13 @@ python -B benchmarks/trace_generator.py --count 8 --seed 42 --shared-ratio 0.5 -
 产物：1行metadata + 8行请求；Python3.13.5、generator=distllm-synthetic-text-v1、4个共享组请求、构造前缀448字符、tokenizer=null。SHA256：8f018a17ab7cd0f4f7ade017b85ee7e22a381c00c5fd03b941b325bd366b47ae。
 
 验证同种子记录一致、不同种子实际payload变化、共享取整/等字符长度、计划偏移、RNG隔离、CLI JSONL与拒绝覆盖。没有发送此trace、没有实际到达率/吞吐/分位数结果；计划间隔100ms不等于已验证10请求/s。下一步顺序重放后才保存直连测量结果，闭环与开放环另报。
+
+## E014：顺序重放器脚手架验收（2026-12-08，部分完成）
+
+先运行test_replayer确认缺模块；创建脚手架后，完整benchmarks命令执行31项，27项通过，4个核心行为测试方法未完成（unittest报告1 failure和5 errors，含子用例）。输入校验/hash、非法trace不创建输出、拒绝覆盖和参数校验已通过。
+
+HTTP成功/503/截断/timeout/cancelled与真实CLI重放尚因replay_requests未实现而未通过；不能声称已实际重放demo或产生完整结果。测试的临时文件/服务自动清理，不访问外网。现有23项客户端/trace回归均通过，本次没有修改worker实现。
+
+## E015：顺序循环参考验证（2026-12-08）
+
+仅内存替换 replay_requests，真实本机HTTP运行7项API/输入输出验收，全部通过，含成功顺序、503/截断继续和超时/取消记录。CLI子进程测试未运行（会读取原文件），用户 replayer.py 未修改。此结果只属于示范版本，不是当前文件的完整回归或demo基线结果。
