@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-初次检查时仓库仅有AGENTS.md。当前M0工程最小闭环已完成：mock普通/SSE、容量/故障、单请求测量、固定种子trace与顺序重放通过64项验收，并保存直连mock结果；用户独立知识验收仍待推进。下一步M1单后端Go代理；尚无并发>1/开放环或真实推理结果。
+初次检查时仓库仅有AGENTS.md。M0工程最小闭环通过64项验收并保存直连mock结果；当前M1.1已创建Go入口/HTTP校验与测试，转发核心待用户实现。用户独立知识验收仍待推进；尚无SSE代理、并发>1/开放环或真实推理结果。
 
 ## M0.1：单 worker HTTP/SSE 契约（已通过功能验收）
 
@@ -218,3 +218,13 @@ iter_sse_data 负责 64 KiB 事件/1 MiB 总体限制、CRLF/注释/多行 data�
 用户完成顺序循环，benchmarks31+worker33共64项全部通过；导师辅助run_m0_baseline.py编排本机临时服务，保存正常3轮与503/截断/timeout/cancel各1轮，7轮共56请求，配置与源码/trace hash齐全。原始产物约53KiB，见benchmarks/results/m0-sequential-20261208。
 
 正常24请求均成功；超时轮2次读取timeout后6次429，确认客户端退出并不立即回收worker名额。顺序闭环、warmup0、小样本、mock固定延迟，不能用作GPU加速或稳定P99结论。下一最小任务先由用户解释结果，再进入M1最小单后端Go代理；并发与开放环实验继续保留，不扩大成平台。
+
+## 2026-12-08 M1.1：单后端非流式代理
+
+开始M1不将未回答的M0知识验收标为掌握。仅增加Go标准库module、cmd/gateway入口、Handler与7项顶层测试；首个核心forwardJSON由用户完成。
+
+Handler只持固定endpoint与共享Client，不增加worker池/计数。NewHandler复制一次client策略并禁自动redirect；ServeHTTP保留原bodybytes，只检查路径/方法/大小/JSON对象/stream能力，stream=true先501。普通响应按1MiB有界缓冲后提交，以便读取失败仍可返回502/504；此策略不能用于后续SSE。
+
+请求context继承与Body关闭按Go1.27.1官方文档核验。入口Transport复用，但Python mock HTTP/1.0不能证明keep-alive收益。默认35秒上游/额外5秒下游写限额仅适用于本步普通响应，SSE阶段必须重新设计。
+
+go build/vet通过；go test中2项校验通过、5项转发未通过（当前501）。race构建因现有cc1不支持64位失败，不安装工具、不声称通过。详细接口与小任务见m1-nonstream-task.md。

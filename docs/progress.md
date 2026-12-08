@@ -223,3 +223,21 @@
 - M0工程最小闭环完成（CPU mock、固定并发1），即时取消、并发>1、开放环及真实vLLM仍未实现/验证。尚未验收用户独立解释能力，不等同于知识全部掌握。
 - 下一最小任务：用户解释超时轮为何2timeout+6次429，以及为何计划间隔100ms不等于10请求/s；之后进入M1最小单后端Go非流式代理，再补SSE与registry。Go1.27.1本次确认可用，GPU/云预算/vLLM版本未决不阻塞mock代理。
 - 未修改用户personal-memo.md，未提交/推送或启动付费资源；全部临时服务由实验脚本关闭。后续实验复现使用新目录，保留当前结果。
+
+## 2026-12-08：进入M1.1 Go非流式代理
+
+- 按用户继续指令开始第一小步，不等待所有理论；M0结果解释仍待用户作答，不记为掌握。
+- 创建go.mod（最低语言1.22.0，实际Go1.27.1）、cmd/gateway/main.go、internal/gateway/handler.go与handler_test.go、根README和m1-nonstream-task.md。只使用标准库，无模块下载/系统依赖安装。
+- 先写7个顶层Go测试，运行确认NewHandler缺失；再实现构造/校验/启动/错误处理脚手架，forwardJSON明确501，交给用户完成。
+- go build ./...和go vet ./...通过；普通go test中2项配置/请求校验通过，5项转发相关测试未通过。包括原body/固定endpoint、429/503、I/O错误与Body关闭、redirect及取消；未跳过或伪报全通过。
+- 已实际尝试go test -race ./...，runtime/cgo报cc1.exe:64-bit mode not compiled in，构建失败。GCC位于C:\MinGW\bin，额外sandbox探测还有DLL重定位启动错误；不将其当业务bug或自动安装编译器，后续64位兼容工具链/Linux补验。
+- 本次Go构建/测试使用GOTOOLCHAIN=local、GOPROXY=off；CLI默认本机8080和固定8001completion URL。当前SSE501，不可直接用SSE trace声称代理成功。
+- 下一最小任务：用户仅补forwardJSON：NewRequestWithContext → h.client.Do → defer Body.Close → 有界读取 → 允许头/原状态/原body。完成后普通go test通过，再做Python mock真实集成；race限制单列。
+- Python核心及M0原始结果未改，本次未重复运行64项Python测试；无Go代理性能结果。无提交/推送，personal-memo.md保留不动。
+
+## 2026-12-08：M1.1 非流式转发参考实现
+
+- 用户已开始填写 NewRequestWithContext，并导入 bytes；本次按要求提供完整 forwardJSON 参考，未覆盖用户函数。
+- 使用临时 Go overlay 替换参考函数运行 go test -overlay <临时配置> -count=1 -v ./...，7个顶层测试全部通过，包括真实本机 HTTP 转发、取消传播及响应体关闭；执行后校验原 handler.go 未变。
+- 验证的是参考实现，仓库中的用户函数仍未完成，不将 M1.1 记为完成；race 仍受已有 MinGW 64 位编译能力阻塞，本次未重复执行。没有性能结论。
+- 下一最小任务：用户补全 forwardJSON 后运行 go test ./...，解释为何先有界读取、再 WriteHeader，以及为何 429/503 不属于 Client.Do 的网络错误；随后进行 Python mock 集成。

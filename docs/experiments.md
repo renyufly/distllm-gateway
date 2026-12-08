@@ -222,3 +222,20 @@ python -B benchmarks/run_m0_baseline.py --output-dir benchmarks/results/m0-seque
 正常24样本首内容201.8–236.1ms、模拟TPOT50.4–51.1ms；仅观测范围，不报告稳定P99或系统优化。超时后名额未即时释放导致429，未透明重试。7轮56请求、每轮8条result及summary、原始tracehash与当前源码hash均校验一致；约53KiB小型结果保留。
 
 脚本结束每场景后终止自己的mock进程，包括可能仍有残余计算的超时场景；不以进程退出证明优雅请求回收。客户端/worker同机、HTTP/1.0连接关闭、固定模拟延迟、无GPU/真实缓存；计划偏移未执行，不代表开放环10请求/s。并发>1和真实vLLM对照留待后续，M0最小工程闭环通过而非完整性能工程完成。
+
+## E017：Go代理脚手架验收（2026-12-08，部分完成）
+
+环境Go1.27.1 windows/amd64，CGO_ENABLED=1；module最低语言声明1.22.0，无外部依赖。本次命令以GOTOOLCHAIN=local、GOPROXY=off执行，未下载工具链/模块。
+
+先运行go test ./...复现NewHandler未定义；添加脚手架后，go build ./...与go vet ./...通过，go test ./...仍未通过：7个顶层测试中2个校验通过，5个转发相关测试及其子用例因forwardJSON占位501失败。不得记为网关转发已完成或已测开销。
+
+go test -race ./...实际构建失败，runtime/cgo的cc1.exe报64-bit mode not compiled in。PATH现有GCC不满足本次race构建，未安装系统依赖；后续补验，不把普通测试结果替代race。
+
+测试以httptest真实HTTP验证endpoint/状态/redirect/取消，受控RoundTripper仅用于稳定注入网络/读取错误并检查Body关闭，不冒充真实模型。Python64项本次未重跑（实现/结果未改）；M0基线保留，Go代理集成/性能对照待核心实现后运行。
+# M1.1 参考实现验证（2026-12-08）
+
+- 对象：聊天中提供的非流式 forwardJSON 参考实现；通过临时 Go overlay 注入，未改用户 handler.go。
+- 命令：GOTOOLCHAIN=local、GOPROXY=off；go test -overlay <临时 overlay.json> -count=1 -v ./...。
+- 结果：7个顶层 Go 测试全部通过，含固定 endpoint/原始 body、429/503、I/O 错误、响应大小限制、Body.Close、重定向不跟随及真实 HTTP 取消传播。
+- 边界：这不是当前未完成函数的通过结果；未执行性能实验。race 的既有工具链阻塞仍未解决。
+
