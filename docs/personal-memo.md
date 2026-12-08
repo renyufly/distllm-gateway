@@ -183,3 +183,10 @@ HTTP 错误：1
 ```
 
 > 后续就能用同一批请求分别测试直连 worker、Go 网关和不同路由策略。
+
+## M0 **mock 顺序实验**
+
+benchmarks\results\m0-sequential-20261208\README.md
+
+# M1
+

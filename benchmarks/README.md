@@ -1,6 +1,6 @@
 # M0.3a 单请求客户端
 
-单请求普通/SSE 分类和测量、固定种子 trace 已通过验收；顺序重放器输入输出脚手架已写，replay_requests 核心循环待用户完成。尚无并发负载或 benchmark 基线。
+单请求普通/SSE、固定种子trace和顺序重放均已通过验收；已保存首轮直连mock功能基线。尚无并发>1或开放环负载，不代表GPU推理成果。
 
 ## 普通请求
 
@@ -37,7 +37,7 @@ python -B -m unittest discover -s benchmarks -p 'test_*.py' -v
 python -B -m unittest discover -s workers/mock -p 'test_*.py' -v
 ```
 
-当前 benchmarks 31 项（客户端16 + trace7 + 重放器8）：27 通过，4 项重放循环未完成（含子用例报告1 failure、5 errors）。worker 33 项此前通过，重放器本次尚未改动其实现。CLI 测试使用独立临时请求，不依赖用户正在编辑的 worker 请求示例。
+当前benchmarks31项（客户端16 + trace7 + 重放器8）与worker33项全部通过，共64项。CLI测试使用独立临时请求，不依赖用户正在编辑的worker请求示例。
 
 ## 合成 trace（不发送请求）
 
@@ -49,8 +49,20 @@ python -B benchmarks/trace_generator.py --count 8 --seed 42 --shared-ratio 0.5 -
 
 共享比例指请求分组，按字符构造前缀，不是 token/KV 命中率。arrival_offset_ms 只是计划偏移。下一步 [顺序重放任务](../docs/m0-trace-task.md) 才调用客户端保存实际结果，当前不能据此报告到达率、吞吐或分位数。
 
-## 顺序重放器任务
+## 顺序重放器
 
-[M0.3c 任务](../docs/m0-replay-task.md) 集中在 replayer.py 的 replay_requests：调用 run_request，记录相对时刻、原 trace ID 与完整测量结果，累计 STATUSES 数量。不要另写网络逻辑或按计划偏移 sleep。
+[M0.3c任务](../docs/m0-replay-task.md) 的replay_requests已由用户完成：复用run_request，记录相对时刻、原trace ID与完整测量结果，累计全部终态。计划偏移只保存，不按其sleep。
 
-脚手架已负责全量 trace 校验、运行头/汇总、参数检查与拒绝覆盖。核心函数当前明确抛 NotImplementedError，结果可能只有 metadata，不能把它当成功结果。完成核心后两套共64项应通过，再保存真实顺序重放数据。
+外层负责全量trace校验、运行头/汇总、参数检查与拒绝覆盖。只有包含最终summary的文件才是完整运行；因异常留下的部分文件不能当完整结果。
+
+## 首轮直连功能基线
+
+[原始结果与分析](results/m0-sequential-20261208/README.md) 包含正常3轮、503、截断、超时和主动取消，共7轮56请求；这是固定并发1的mock小样本，不报告稳定P99或GPU收益。
+
+复现时使用一个新目录：
+
+```powershell
+python -B benchmarks/run_m0_baseline.py --output-dir benchmarks/results/my-m0-reproduction
+```
+
+脚本保存完整mock参数、trace/源码hash和每轮原始JSONL，仅启动并关闭自己的本机进程。超时轮的2次timeout与6次429均保留，不自动重试。没有可用GPU也可运行，真实后端/并发负载以后单独验证。

@@ -213,3 +213,13 @@
 - 读取用户当前循环：已开始遍历和调用 client，但未保存 run_request 返回值、结束时刻、JSONL记录与counts返回，尚未完整实现。
 - 按用户要求提供完整 replay_requests 示例，仅在内存中替换参考函数运行7项重放API验收，全部通过；CLI子进程测试未包含，原用户文件未改，未声明整个项目通过。
 - 讲解counts按终态初始化、保留measurement、使用相对单调时刻、逐请求写入并累计、循环外return。下一项是用户补全文件后运行benchmarks31项与worker33项，再实际保存8请求重放结果。
+
+## 2026-12-08：M0.3c 通过，保存首份直连结果
+
+- 复查用户当前循环，已保存measurement、实际时刻、逐请求JSONL及全部终态计数；完整benchmarks31项、worker33项共64项通过，CLI亦通过。
+- 整理重放器过时说明；辅助实现run_m0_baseline.py并实际运行，输出目录排他创建，逐场景启动本机临时worker/CLI并关闭，保留完整参数、原始结果、trace/源码hash、环境及复现命令。
+- 原始结果位于benchmarks/results/m0-sequential-20261208：正常模式3轮24次全部成功；503、截断、主动取消各8次；超时轮为2timeout+6HTTP429/worker_overloaded。7轮共56请求，均有完整metadata/8条result/summary。
+- 校验所有运行完成、每轮8个唯一trace ID、实际时序为顺序、结果无payload、manifest源码hash与执行文件一致。实验结果不是配置推算，亦不报告稳定P99、并发吞吐或GPU加速。
+- M0工程最小闭环完成（CPU mock、固定并发1），即时取消、并发>1、开放环及真实vLLM仍未实现/验证。尚未验收用户独立解释能力，不等同于知识全部掌握。
+- 下一最小任务：用户解释超时轮为何2timeout+6次429，以及为何计划间隔100ms不等于10请求/s；之后进入M1最小单后端Go非流式代理，再补SSE与registry。Go1.27.1本次确认可用，GPU/云预算/vLLM版本未决不阻塞mock代理。
+- 未修改用户personal-memo.md，未提交/推送或启动付费资源；全部临时服务由实验脚本关闭。后续实验复现使用新目录，保留当前结果。

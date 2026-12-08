@@ -1,0 +1,8 @@
+{
+  "ttft_ms": 300,
+  "token_interval_ms": 50,
+  "output_tokens": 4,
+  "capacity": 2,
+  "failure_mode": "none",
+  "fail_after_tokens": 1
+}

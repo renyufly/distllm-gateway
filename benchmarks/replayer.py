@@ -1,4 +1,4 @@
-"""Sequential mock trace replayer; complete replay_requests as the learning task."""
+"""Sequential closed-loop trace replayer with per-request JSONL observations."""
 
 import argparse
 import hashlib
@@ -94,7 +94,7 @@ def write_record(output, record):
 
 
 def replay_requests(requests, endpoint, output, started, *, read_timeout_s, cancel_after_tokens):
-    """User task: run_request once per row, write results, return status counts.
+    """Run client once per row, write results, return all terminal status counts.
 
     Counts must include every STATUSES key. Each result record contains type,
     trace_request_id, planned_arrival_offset_ms, actual_start_offset_ms,

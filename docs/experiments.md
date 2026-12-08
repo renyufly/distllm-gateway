@@ -200,3 +200,25 @@ HTTP成功/503/截断/timeout/cancelled与真实CLI重放尚因replay_requests�
 ## E015：顺序循环参考验证（2026-12-08）
 
 仅内存替换 replay_requests，真实本机HTTP运行7项API/输入输出验收，全部通过，含成功顺序、503/截断继续和超时/取消记录。CLI子进程测试未运行（会读取原文件），用户 replayer.py 未修改。此结果只属于示范版本，不是当前文件的完整回归或demo基线结果。
+
+## E016：首轮直连mock功能基线（2026-12-08，已运行）
+
+用户当前文件benchmarks31+worker33共64项全部通过。实验脚本实际运行并保存 [manifest](../benchmarks/results/m0-sequential-20261208/manifest.json) 与 [原始结果说明](../benchmarks/results/m0-sequential-20261208/README.md)。
+
+```powershell
+python -B benchmarks/run_m0_baseline.py --output-dir benchmarks/results/m0-sequential-20261208
+```
+
+该目录已存在，复现用新目录，不覆盖。Python3.13.5/Windows/本机回环，固定8请求trace、seed42、顺序闭环并发1、warmup0；正常配置200ms/50ms/4模拟token/capacity2，正常重复3次，其余每场景1次。配置、实际CLI命令、git HEAD及执行源码hash见manifest（新增脚本可能尚未提交，源码hash为实际版本依据）。
+
+| 场景 | 结果 | 本次循环时长 |
+|---|---|---|
+| 正常1/2/3 | 每轮8success | 2931.3/2986.2/2894.8 ms |
+| http_error | 8HTTP503 | 88.3 ms |
+| 截断2段 | 8truncated | 2122.8 ms |
+| TTFT300ms、read50ms | 2timeout + 6HTTP429/worker_overloaded | 197.5 ms |
+| 两段后取消 | 8cancelled | 2112.5 ms |
+
+正常24样本首内容201.8–236.1ms、模拟TPOT50.4–51.1ms；仅观测范围，不报告稳定P99或系统优化。超时后名额未即时释放导致429，未透明重试。7轮56请求、每轮8条result及summary、原始tracehash与当前源码hash均校验一致；约53KiB小型结果保留。
+
+脚本结束每场景后终止自己的mock进程，包括可能仍有残余计算的超时场景；不以进程退出证明优雅请求回收。客户端/worker同机、HTTP/1.0连接关闭、固定模拟延迟、无GPU/真实缓存；计划偏移未执行，不代表开放环10请求/s。并发>1和真实vLLM对照留待后续，M0最小工程闭环通过而非完整性能工程完成。

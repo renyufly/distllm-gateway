@@ -1,6 +1,6 @@
 # M0.3c：顺序重放器
 
-状态：输入输出与 CLI 脚手架已实现，核心 replay_requests 留给用户。新增 8 项测试中 4 项通过、4 项核心循环验收尚未通过；benchmarks 全部 31 项中 27 通过。定位 P0/L3。
+状态：用户已完成核心循环，benchmarks31项与worker33项共64项全部通过；首轮8请求trace的直连mock结果已保存。定位P0/L3，固定并发1功能基线不代表并发容量或GPU收益。
 
 ## 目标与边界
 
@@ -85,3 +85,7 @@ python -B benchmarks/replayer.py --trace benchmarks/trace-demo.jsonl --endpoint 
 CLI 完整重放且全部成功退出 0；完成但有请求失败退出 1；配置/输入错误或核心未实现退出 2。读时限是 socket I/O 上限，不是端到端 deadline。预热为 0 的本次功能例子不得解释为稳态 GPU 性能。
 
 学习追问：为什么保留两个 request ID？为什么 503 后还要继续？为什么计划间隔 100 ms 不等于这个重放器施加 10 请求/s？为什么 timeout 后下一个请求可能是 429？
+
+## 最新验收
+
+用户补全measurement、结束时刻、逐请求结果和counts返回后，实际文件及CLI全部通过。已用run_m0_baseline.py实际运行正常3轮与4种异常场景，7轮共56请求，完整配置与结果见 [首轮记录](../benchmarks/results/m0-sequential-20261208/README.md)。此前未实现说明为过程记录，当前核心已完成。

@@ -10,7 +10,7 @@
 
 ## 当前状态
 
-初次检查时仓库仅有 AGENTS.md，无代码、依赖声明、测试与历史提交。当前阶段为 M0，Python 标准库 worker 的普通 HTTP、SSE 与输入校验已通过 M0.1 功能验收。下一项是 M0.2a 容量保护，尚无网关与负载基线。
+初次检查时仓库仅有AGENTS.md。当前M0工程最小闭环已完成：mock普通/SSE、容量/故障、单请求测量、固定种子trace与顺序重放通过64项验收，并保存直连mock结果；用户独立知识验收仍待推进。下一步M1单后端Go代理；尚无并发>1/开放环或真实推理结果。
 
 ## M0.1：单 worker HTTP/SSE 契约（已通过功能验收）
 
@@ -212,3 +212,9 @@ iter_sse_data 负责 64 KiB 事件/1 MiB 总体限制、CRLF/注释/多行 data�
 先写8项replayer验收并确认缺模块，再创建 replayer.py。load_trace全量有界校验原始JSONL并记录字节hash，错误输入不发请求/创建结果；输出排他创建，首行运行信息，逐请求结果，末行完整终态汇总。endpoint仅保存hash标识，worker参数声明标记未远程验证，不复制payload。
 
 核心 replay_requests 留给用户完成顺序调用、实际时刻和状态计数；不另写HTTP/SSE，不按arrival_offset_ms发压。benchmarks现31项中27通过、4项核心验收未完成。运行中异常允许留下没有summary的部分文件，不能当完整实验；下一最小任务见 m0-replay-task.md。
+
+## 2026-12-08 M0 最小闭环验收
+
+用户完成顺序循环，benchmarks31+worker33共64项全部通过；导师辅助run_m0_baseline.py编排本机临时服务，保存正常3轮与503/截断/timeout/cancel各1轮，7轮共56请求，配置与源码/trace hash齐全。原始产物约53KiB，见benchmarks/results/m0-sequential-20261208。
+
+正常24请求均成功；超时轮2次读取timeout后6次429，确认客户端退出并不立即回收worker名额。顺序闭环、warmup0、小样本、mock固定延迟，不能用作GPU加速或稳定P99结论。下一最小任务先由用户解释结果，再进入M1最小单后端Go代理；并发与开放环实验继续保留，不扩大成平台。
