@@ -172,3 +172,21 @@ capacity 下界已由用户修正，19 项既有测试全部通过。下一任�
 ## 2026-12-08 故障实现审查补充
 
 用户已实现配置校验与 try 内 503 分支，原 23 项测试通过；新增合法 CLI 参数端到端测试后为 23/24 通过。main 创建 MockConfig 遗漏 args.failure_mode，导致命令行故障模式实际仍为 none。该配置入口未修正前不将本阶段标为完成。非法参数拒绝与合法参数实际生效须分别测试。
+
+## 2026-12-08 503 复测与流截断任务
+
+用户修正 CLI 参数传递并整理校验后，既有 24 项全部通过。下一任务增加确定性 truncate_stream：发送 fail_after_tokens 个完整内容事件后直接返回，不发送 finish/DONE；HTTP 200 保留且依靠连接关闭结束，不能把传输正常 EOF 当应用成功。
+
+建议 fail_after_tokens 默认 1，整数 1..128；仅截断模式要求其严格小于 output_tokens。非流式请求在此模式明确返回 400/stream_required，避免默默忽略故障。已新增四项测试和 docs/m0-stream-truncation-task.md，尚未修改生产行为；全套现为 24/28 通过，新增四项尚未通过。
+
+## 2026-12-08 流截断实现审查
+
+用户主体已写；实测发现 CLI args.failure_after_tokens 拼写使启动失败、发送后使用 > 比较使内容多一段、stream_required 在预留后导致满载时语义变成 429。新增校验顺序测试复现最后一项；当前 29 项中 23 通过、6 项有失败，子用例合计 8 failures。CLI 默认截断数量也应与配置约定 1 对齐。return 与 finally 结构保留，修正上述问题后再验收；本次只加测试与记录。
+
+## 2026-12-08 截断通过与真实取消观测
+
+用户修正三处核心问题，原 29 项通过。新增默认截断数 CLI 回归先失败（2 != 1），导师仅将 --fail-after-tokens 默认值改为 1；未改用户核心生成逻辑。
+
+新增 test_cancellation.py 通过真实连接观察 SSE 首内容前 timeout、首段后显式关闭、普通响应头 timeout；生产 sleep/socket 未 mock。finish 观察发生在真实请求 finally 之后，再验证 capacity=1 下新请求成功。当前只能证明有界配置下最终清理；未保证即时取消或真实引擎停止。
+
+全套 33 项通过。下一任务 [单请求测量客户端](m0-client-task.md) 先区分 success/http_error/truncated/timeout/cancelled/transport_error/protocol_error，记录客户端时间点；负载生成、随机种子与汇总随后加入。

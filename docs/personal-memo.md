@@ -73,3 +73,17 @@ docs\m0-capacity-task.md
 
 docs\m0-failure-task.md
 
+## **M0.2b2：SSE 中途截断**
+
+例如原本输出 4 段，现在配置只发 2 段：
+
+```
+HTTP 200
+mock_0
+ mock_1
+关闭连接，不发送 stop 和 [DONE]
+```
+
+目的是让后续网关识别：**HTTP 200 不等于生成成功，部分输出后也可能失败。**
+
+docs\m0-stream-truncation-task.md

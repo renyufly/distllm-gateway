@@ -145,3 +145,31 @@
 - 新增 test_cli_http_error_mode_reaches_live_worker，使用临时真实 CLI 进程与 HTTP 请求复现 200 != 503。全套当前 24 项，23 通过、1 失败，临时进程已清理。
 - 当前唯一阻断修正：创建 MockConfig 时传 failure_mode=args.failure_mode。用户修正并复测后才进入流中断任务；本次未改 server.py，不新增知识掌握/性能结论。
 - failure_mode 校验当前位于整数循环内，会重复检查四次，属可整理项；错误消息 http_mode 与实际字段名不一致，整理时可一并修改。
+
+## 2026-12-08：M0.2b1 通过，布置 M0.2b2
+
+- 已确认用户补齐 CLI failure_mode 传参，校验已移出整数循环且错误字段名已改正；先运行原 24 项，全部通过。生成前 503 功能验收完成。
+- 下一项只做 worker 主动截断 SSE：HTTP 200 + 前 N 个完整内容事件 + 无 stop/[DONE] + EOF。它不同于生成前 503，也不是客户端取消或 TCP RST。
+- 已编写 docs/m0-stream-truncation-task.md，说明配置、生成前非流式拒绝、循环内 send_event 后 return、finally 释放与验收。延续用户要求导师编写测试的安排，新增四项 TruncatedStreamTests，未代写生产故障分支。
+- 全套 28 项已实际执行：既有 24 项通过，新增四项尚未通过（CLI 无 truncate_stream 选项、MockConfig 无 fail_after_tokens 等接口）。新测试当前尚未进入实际截断路径，不记完成。
+- 下一最小实现：扩展 failure_mode/CLI、追加 fail_after_tokens 并校验、非流式 400/stream_required、内容发送后按 index+1 判断并直接 return。修正后目标为全套 28 项通过。
+- 未修改用户 server.py；未提交/推送。知识验收、真实取消/超时与负载基线仍待推进，整个 M0 未完成。
+
+## 2026-12-08：流截断代码审查
+
+- 用户已增加截断配置和循环退出；配置边界测试通过，但当前未整体通过。
+- 实测 CLI 启动 AttributeError：定义 --fail-after-tokens 却读取 args.failure_after_tokens。正常模式/503 CLI 也因此退化，须修正为 args.fail_after_tokens。
+- 实测配置截断 1/2/3 段时实际发送 2/3/4 段；条件在发送后使用 >，应为 >=。已有 return 与统一 finally 释放方向正确。
+- 非流式模式拒绝放在 handle_non_stream，晚于容量预留；导师新增满载验证，复现 429 != 400，须将其前移到 acquire 之前。
+- 完整执行 29 个测试方法：23 项通过、6 项存在失败，unittest 含子用例共报告 8 failures；CLI 临时进程均已退出。本次未修改用户 server.py。
+- 下一最小任务：修正参数名、比较符与校验位置，并将 CLI --fail-after-tokens 默认值从 2 对齐为 1，再跑完整回归。M0.2b2 未通过，不进入真实取消任务；知识掌握无新增验收结论。
+
+## 2026-12-08：截断验收与真实客户端超时/关闭
+
+- 用户已修正 CLI 参数名、>= 数量判断和 acquire 前模式校验，原 29 项全部通过。
+- CLI 默认值仍为 2；导师添加默认值端到端回归，先复现 2 != 1，再仅将默认值改为约定的 1；核心截断逻辑未改。
+- 新增 test_cancellation.py 三项真实连接测试：首内容前读超时、首内容后显式关闭、普通响应头等待超时。没有 mock socket/sleep 或注入 OSError；观察真实写入错误/请求 finish，随后确认新请求可获取容量。
+- 完整执行 33 项，全部通过。一次样本的关闭→handler finish 为 201.0/243.5/291.0 ms，均观察到写入错误；仅为测试配置下的功能时间线，非保证、分位数或优化成果。
+- 当前能力是最终回收，time.sleep 期间即时取消尚未实现。客户端结束、写入发现断连、finally 释放、handler finish 必须区分，测试不代表 GPU 计算停止。
+- 下一最小任务为 docs/m0-client-task.md：用户实现单请求客户端和准确结果分类/时间测量，导师继续辅助验收测试；本次尚未创建 benchmarks 代码。随后才做固定种子负载和直连基线，整个 M0 未完成。
+- 已讨论相关机制但未进行新的独立知识问答，不记作掌握。无提交/推送，用户 personal-memo.md 保留不动。

@@ -129,3 +129,33 @@ CLI 测试使用 --capacity -1，确认配置校验返回退出码 2；没有启
 补充合法 CLI 参数端到端测试后，执行完整 unittest discover：24 项中 23 通过，test_cli_http_error_mode_reaches_live_worker 失败（200 != 503）。命令使用 --port 0 --ttft-ms 0 --token-interval-ms 0 --output-tokens 1 --capacity 1 --failure-mode http_error；在临时服务就绪后发送 stream=true 请求。实际仍生成正常 SSE，原因是 CLI 构造 MockConfig 未传故障参数。
 
 临时进程和连接已清理；本次新增回归测试，未修改服务实现。无性能或真实取消结论。
+
+## E008：生成前故障复测与流截断红色测试（2026-12-08）
+
+用户修正 CLI 后执行完整 unittest discover，原 24 项全部通过，包括真实 CLI 启用 http_error 后返回 503。
+
+新增四项 TruncatedStreamTests 后再运行：28 项中既有 24 项通过、新四项未通过。MockConfig 不接受 fail_after_tokens，CLI 尚无截断选项，故测试未运行到截断行为；失败含一个 CLI 启动断言与多个缺接口错误子用例。
+
+新任务预设 0/0/4、capacity=1，分别截断在 1/2/3 个事件；HTTP/1.0 body EOF 本身可正常返回，验收需确认缺少 stop/[DONE]。这是待实现的功能验收配置，不是已经观察到截断结果。临时 CLI 进程均已清理；无性能或取消时延数据。
+
+## E009：截断实现审查（2026-12-08，未通过）
+
+用户实现后先跑原 28 项，报告 7 failures（含子用例）。CLI 因 args.failure_after_tokens 不存在启动失败，实际执行 --port 0 也复现同一 AttributeError。程序化配置截断 1/2/3 段，实际帧数为 2/3/4。
+
+新增 test_stream_requirement_is_checked_before_capacity_admission：用真实信号量占满生成池后发送非流式请求，预期 400/stream_required，实际 429。测试未替换预留/释放代码。
+
+重跑全套 29 个测试方法：23 项通过、6 项有失败，unittest 汇总 8 failures（含同一方法的三个数量子用例）。尚不能报告截断任务通过；本次无业务修复、无性能结论。
+
+## E010：截断复测与真实客户端回收（2026-12-08，33 项通过）
+
+原 29 项经用户修正后全部通过。新增 CLI 默认值回归观察 2 != 1；仅把默认值对齐为 1，再加入三项真实客户端测试，完整 unittest discover 共 33 项全部通过。
+
+| 场景 | 模拟配置 TTFT/间隔/输出 | 客户端动作 | 关闭→handler finish（一次样本） |
+|---|---|---|---|
+| 首段后主动关闭 | 0/100/4，capacity=1 | 收到首个完整内容事件后关闭 response 和 socket | 201.0 ms |
+| 普通响应超时 | 300/0/1，capacity=1 | 生成入口同步后以 50 ms 读上限等待 header，超时后关闭 | 243.5 ms |
+| SSE 首内容超时 | 300/50/2，capacity=1 | 收到 header 后以 50 ms 读上限等待内容，超时后关闭 | 291.0 ms |
+
+均观察到真实 OSError，实际请求 finally 执行结束后观察 handler.finish，随后新请求 HTTP 200 验证额度恢复。时间为单次样本，不等于精确 release 时刻，也不构成保证上界；测试用 2 秒等待清理的宽限仅适用于这些小配置，不能外推所有 30 秒模拟等待。
+
+没有强制 TCP RST、没有模拟 socket/替换 sleep，也未验证实时中断等待。该结果明确展示客户端退出不等于 worker 立即释放。下一步客户端分类/测量与负载基线尚未实现；无吞吐或 GPU 收益结论。

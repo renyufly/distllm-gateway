@@ -1,6 +1,6 @@
 # M0.2b1：确定性的生成前 HTTP 故障
 
-状态：故障分支已实现，构造配置的 HTTP 验收通过；CLI 尚未传递 failure_mode。新增 CLI 端到端测试后全套 24 项中 23 通过、1 失败，任务尚未整体验收。定位 P0/L3–L4；本次只做生成前 503，流中断、超时/真实取消留给后续小任务。
+状态：CLI 参数传递已修正，生成前故障的全部既有 24 项测试通过，M0.2b1 功能验收完成。下一任务为 [SSE 中途截断](m0-stream-truncation-task.md)。定位 P0/L3–L4；本任务不包含流中断、超时/真实取消。
 
 ## 目标与请求例子
 
@@ -80,3 +80,5 @@ curl.exe -i --max-time 5 http://127.0.0.1:8001/v1/chat/completions -H 'Content-T
 最初四项故障测试及全部既有测试均通过，但其 CLI 用例只验证非法值拒绝，不能证明合法参数传入实际服务。新增 test_cli_http_error_mode_reaches_live_worker：以 --failure-mode http_error 启动临时 CLI 并真实请求，实际得到 200 而非 503，测试失败。
 
 根因：main 创建 MockConfig 时只传了前四项，遗漏 args.failure_mode，故配置仍用默认 none。应传入 failure_mode=args.failure_mode 后重跑全套 24 项。核心 503 分支与 finally 路径已通过测试；本次未代改用户实现，临时子进程均已清理。
+
+后续复测：用户已补 failure_mode=args.failure_mode，并整理了配置校验位置与字段名；24 项全部通过。上述记录保留为已解决问题的过程，不代表当前阻塞。

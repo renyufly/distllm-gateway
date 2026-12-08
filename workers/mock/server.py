@@ -20,20 +20,24 @@ class MockConfig:
     output_tokens: int = 4
     capacity: int = 2  # 
     failure_mode: str = "none"
+    fail_after_tokens: int = 1
 
     def __post_init__(self):
         for name, upper in [("ttft_ms", 5000), ("token_interval_ms", 5000),
                             ("output_tokens", 128),
-                            ("capacity", 1024)]:
+                            ("capacity", 1024), ("fail_after_tokens", 128)]:
             value = getattr(self, name)
-            lower = 1 if name in ("output_tokens", "capacity")  else 0
+            lower = 1 if name in ("output_tokens", "capacity", "fail_after_tokens")  else 0
             if type(value) is not int or not lower <= value <= upper:
-                raise ValueError(f"{name} must be an integer in {lower}..{upper}")
-            
+                raise ValueError(f"{name} must be an integer in {lower}..{upper}")     
         if self.completion_delay_ms > 30000:
             raise ValueError("total simulated completion delay must be <= 30000 ms")
-        if self.failure_mode not in ("none","http_error"):
-            raise ValueError("failure_mode must be 'none' or 'http_error'.")
+        if self.failure_mode not in ("none","http_error", "truncate_stream"):
+            raise ValueError("failure_mode must be 'none' or 'http_error' or 'truncate_stream'.")
+        if self.failure_mode == "truncate_stream":
+            if self.fail_after_tokens >= self.output_tokens:
+               raise ValueError("fail_after_tokens must be less than output_tokens") 
+
 
     @property
     def completion_delay_ms(self):
@@ -141,6 +145,10 @@ class MockHandler(BaseHTTPRequestHandler):
             self.send_problem(400, "invalid_request", "invalid JSON or unsupported request fields")
             return
         ''' 完成全部 JSON/字段校验 '''
+        if not stream and self.server.config.failure_mode == "truncate_stream":
+            self.send_problem(400, "stream_required", "stream mode is required")
+            return
+
         if not self.server.generation_slots.acquire(blocking=False):
             self.send_problem(429, "worker_overloaded", "worker_overloaded")
             return
@@ -218,6 +226,12 @@ class MockHandler(BaseHTTPRequestHandler):
                     "finish_reason": None,
                 }],
             })
+
+            ''' '''
+            if config.failure_mode == "truncate_stream" and (index+1) >= config.fail_after_tokens:
+                return
+
+
         # 发送结束事件
         send_event({
             "id": request_id,
@@ -258,7 +272,8 @@ def main():
     parser.add_argument("--output-tokens", type=int, default=4)
 
     parser.add_argument("--capacity", type=int, default=2)
-    parser.add_argument("--failure-mode", type=str, choices=("none", "http_error"), default="none")
+    parser.add_argument("--failure-mode", type=str, choices=("none", "http_error", "truncate_stream"), default="none")
+    parser.add_argument("--fail-after-tokens", type=int, default=1)
     args = parser.parse_args()
 
     try:
@@ -268,6 +283,7 @@ def main():
             args.output_tokens,
             args.capacity,
             failure_mode=args.failure_mode,
+            fail_after_tokens=args.fail_after_tokens,
         )
         
         if not 0 <= args.port <= 65535:

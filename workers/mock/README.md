@@ -1,6 +1,6 @@
 # M0.1：本地 mock worker
 
-仅模拟 HTTP completion，不加载模型、不计算真实 token 或 KV Cache。依赖 Python 标准库，仅绑定 127.0.0.1。普通 JSON、SSE 与生成并发容量已通过；生成前 503 分支已实现，但 CLI 参数传递遗漏待修正。严格取消与流中断尚未实现，不作为高并发服务器或性能成果。
+仅模拟 HTTP completion，不加载模型、不计算真实 token 或 KV Cache。依赖 Python 标准库，仅绑定 127.0.0.1。普通 JSON、SSE、生成容量、503 与流截断已通过现有验收；真实客户端超时/关闭后最终回收已验证，即时取消尚未实现。不作为高并发服务器或性能成果。
 
 ## 启动与普通请求
 
@@ -28,7 +28,7 @@ curl.exe --fail-with-body --max-time 5 http://127.0.0.1:8001/v1/chat/completions
 python -B -m unittest discover -s workers/mock -p 'test_*.py' -v
 ```
 
-测试通过真实本机 HTTP 请求检查普通响应、配置等待、输入校验、请求长度边界、SSE 内容/结束语义、单 token 边界和逐段到达时间，不要求外网/GPU。当前共 24 项，23 项通过；唯一失败为 CLI 启用 http_error 后实际仍返回 200。整个 M0 尚未完成。
+测试通过真实本机 HTTP 请求检查普通/SSE、容量、503/截断及真实客户端超时/关闭后最终回收，不要求外网/GPU。当前 33 项全部通过；包含 CLI 显式/默认截断数量。取消观测只保证这些有界配置下最终回收，不保证立刻停止生成。负载基线尚未完成。
 
 ## 已实现：handle_stream 流程复习
 
@@ -61,6 +61,16 @@ data: {"id":"...","object":"chat.completion.chunk","created":0,"model":"mock-mod
 
 实现任务、临界区和测试要求见 [M0.2a 任务说明](../../docs/m0-capacity-task.md)。已有 server 级信号量、非阻塞获取与 finally 释放；capacity=0 校验已修正并通过验收。
 
-## 下一项：M0.2b1 生成前 503
+## 已通过：M0.2b1 生成前 503
 
-按 [故障任务说明](../../docs/m0-failure-task.md) 完成配置入口：main 创建 MockConfig 时传入 failure_mode=args.failure_mode，再跑全套回归。503 分支及 finally 释放已有测试通过，不要跳过新增 CLI 端到端测试。
+按 [故障任务说明](../../docs/m0-failure-task.md) 已完成配置入口与 try 内 503 分支。使用 --failure-mode http_error 稳定返回 503 JSON，普通/SSE 请求共用规则，finally 释放已通过验收。
+
+## 已通过：M0.2b2 SSE 中途截断
+
+按 [流截断任务说明](../../docs/m0-stream-truncation-task.md) 已修正：CLI 参数传递、发送数量、校验顺序与默认值。使用 --failure-mode truncate_stream --fail-after-tokens 2，stream=true 时只输出两个内容事件，无 stop/[DONE]。
+
+## 客户端超时/关闭与下一项
+
+test_cancellation.py 使用真实 socket，覆盖首内容前读取超时、首内容后主动关闭与普通响应头超时，检查请求最终清理后新请求恢复。当前等待不会被立即打断，通常后续写入才发现断连。
+
+下一项见 [M0.3a 单请求测量客户端](../../docs/m0-client-task.md)，先实现准确分类与时间点，再做并发负载。
