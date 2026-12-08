@@ -239,3 +239,20 @@ go test -race ./...实际构建失败，runtime/cgo的cc1.exe报64-bit mode not 
 - 结果：7个顶层 Go 测试全部通过，含固定 endpoint/原始 body、429/503、I/O 错误、响应大小限制、Body.Close、重定向不跟随及真实 HTTP 取消传播。
 - 边界：这不是当前未完成函数的通过结果；未执行性能实验。race 的既有工具链阻塞仍未解决。
 
+## E018：M1.1真实源码与Go→Python集成（2026-12-08）
+
+- 功能验收，非性能实验。实际源码补一处错误分支return并gofmt；GOTOOLCHAIN=local、GOPROXY=off下执行go test -count=1 ./...，7项顶层测试通过。
+- 复现：python -B benchmarks/check_gateway_nonstream.py -v。脚本离线编译临时Go网关，启动本机Python mock服务器，每例独立参数，使用临时端口；仅停止自身进程，二进制和日志在临时目录清理。
+- 结果4/4：普通200且内容等于配置生成内容；http_error保留503/injected_failure；mock TTFT300ms、间隔0、网关总超时50ms返回504/upstream_timeout；stream=true明确501/stream_not_implemented。
+- 正常配置TTFT10ms、间隔5ms、4模拟token；断言响应内容及状态，不以墙钟阈值宣称性能。超时用例不证明worker即时取消。race未复跑，旧工具链阻塞保留；原64项Python测试本轮未重跑。
+- 此脚本最后一项是当前阶段的能力边界，SSE实现时必须更新为真实流式验收；不是永久要求拒绝stream=true。
+
+## E019：SSE最小功能验收（2026-12-08）
+
+- Go1.27.1、Python3.13.5，本机CPU mock，不是性能实验。复现：GOTOOLCHAIN=local/GOPROXY=off下go test -count=1 -timeout 30s ./...，以及python -B benchmarks/check_gateway_nonstream.py -v。
+- 首次旧套件因stream-pending期待501失败，原因是能力已接入；移除该过时校验并新增7项顶层SSE测试后，共14项顶层Go测试通过；go vet ./...通过。
+- 首段用上游等待release信号的真实HTTP验证，不靠窄sleep；大于70KB事件检查字节保持与末段EOF，受控I/O仅用于确定性读取/短写/flush异常与Body关闭。真实HTTP断连取消通过。
+- 上游总超时500ms，分别验证未发响应头返回504、已发首事件保留200且客户端读取报错，没有JSON追加；不宣称500ms精度或上游引擎即时停止。
+- 集成5项测试含6场景全部通过：非流式200、503、504，流式success、truncated、503。正常/截断mock TTFT10ms、间隔5ms、4模拟token，截断1段；使用已有Python客户端分类，不将字节读取块当token。
+- 只运行并清理自建临时网关及mock；无长期后台进程、无结果数字或性能提升结论。慢客户端真实写阻塞与deadline、读取空闲超时尚未验收；race既有构建限制仍待处理。
+

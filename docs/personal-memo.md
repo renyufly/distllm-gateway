@@ -53,6 +53,53 @@ handle_stream()
 - 先发送结束原因
 - 再发送流终止标记
 
+
+
+`[DONE]` **并不是 SSE 标准协议规定的结束标记，而是 OpenAI Chat Completions 等兼容接口定义的应用层结束标记。**
+
+```
+data: {"choices":[{"delta":{"content":"Hello"}}]}
+data: {"choices":[{"delta":{"content":" world"}}]}
+data: {"choices":[{"delta":{"content":"!"}}]}
+data: {"choices":[{"delta":{},"finish_reason":"stop"}]}
+
+data: [DONE]
+```
+
+客户端依次收到：
+
+| 事件 | 内容                | 含义                 |
+| ---- | ------------------- | -------------------- |
+| 1    | Hello               | 增量文本             |
+| 2    | world               | 增量文本             |
+| 3    | !                   | 增量文本             |
+| 4    | finish_reason: stop | 模型正常停止生成     |
+| 5    | [DONE]              | 整个应用层事件流结束 |
+
+注意，每一个 SSE 事件后面的空行 `\n\n` 是 SSE 事件的分隔符
+
+- 如果仅仅依赖连接结束，应用层不一定能准确判断模型是否完成了生成。而 `[DONE]` 提供了一个明确的应用层结束信号。
+
+| 机制              | 所属层次          | 含义                   |
+| ----------------- | ----------------- | ---------------------- |
+| `finish_reason`   | LLM 应用层        | 模型为什么停止生成     |
+| `[DONE]`          | LLM 应用层        | 整个事件流结束         |
+| `io.EOF`          | Go I/O 层         | 当前数据流已经读完     |
+| `ErrAbortHandler` | Go HTTP Server 层 | 异常中止当前 HTTP 响应 |
+
+常见的 `finish_reason`：
+
+| 值               | 含义               |
+| ---------------- | ------------------ |
+| `stop`           | 模型正常停止       |
+| `length`         | 达到生成长度限制   |
+| `tool_calls`     | 模型生成了工具调用 |
+| `content_filter` | 内容被过滤         |
+
+
+
+
+
 ## **M0.2a：并发容量限制**
 
 给 mock worker 加一个**“最多同时处理几个生成请求”的限制**
@@ -89,6 +136,12 @@ mock_0
 目的是让后续网关识别：**HTTP 200 不等于生成成功，部分输出后也可能失败。**
 
 docs\m0-stream-truncation-task.md
+
+
+
+
+
+
 
 ## **M0.3a：单请求测量客户端**
 
@@ -254,3 +307,34 @@ forwardJSON()       ← 现在要实现这里
 > - Control Plane（控制平面）  负责用户、权限、配置、供应商和计费管理，属于传统后台管理系统。
 >
 >   这部分使用 Gin 就非常合适。
+
+## **M1.2a：SSE 流式转发**
+
+docs\m1-sse-task.md
+
+```
+worker 响应体 → buffer → 客户端
+                  ↑
+             每轮重复使用
+```
+
+```
+从 worker 读一批字节
+    ↓
+有数据就写给客户端并 Flush
+    ↓
+正常 EOF？结束
+其他读取错误？中止
+没有错误？继续下一轮
+```
+
+
+
+
+
+# 指标
+
+| 指标 | 全称                  | 含义                                           |
+| ---- | --------------------- | ---------------------------------------------- |
+| TTFT | Time to First Token   | 从请求开始到收到第一个 Token 的时间            |
+| TPOT | Time per Output Token | 首个 Token 之后，平均每个输出 Token 所需的时间 |

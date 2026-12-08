@@ -241,3 +241,27 @@
 - 使用临时 Go overlay 替换参考函数运行 go test -overlay <临时配置> -count=1 -v ./...，7个顶层测试全部通过，包括真实本机 HTTP 转发、取消传播及响应体关闭；执行后校验原 handler.go 未变。
 - 验证的是参考实现，仓库中的用户函数仍未完成，不将 M1.1 记为完成；race 仍受已有 MinGW 64 位编译能力阻塞，本次未重复执行。没有性能结论。
 - 下一最小任务：用户补全 forwardJSON 后运行 go test ./...，解释为何先有界读取、再 WriteHeader，以及为何 429/503 不属于 Client.Do 的网络错误；随后进行 Python mock 集成。
+
+## 2026-12-08：M1.1真实实现与跨语言集成通过
+
+- 用户已完成核心forwardJSON。审查发现NewRequestWithContext错误分支缺return，导师补一行并gofmt；该分支通常被构造时URL校验挡住，不将既有测试通过解释为所有分支均覆盖。
+- 当前源码执行go test -count=1 ./...，7个顶层测试通过，不再是参考overlay结果。
+- 新增benchmarks/check_gateway_nonstream.py，实际编译临时Go二进制，连接本机Python mock；200内容、上游503、超时504、stream=true暂501共4项全部通过。只终止脚本自建进程并清理临时产物；未记录性能数据。
+- M1.1非流式功能验收完成，race仍因已有64位C编译环境问题待补。Python原64项本次未重跑，核心worker/client未改。
+- 已讲解调用链和错误处理；未收到独立作答，不将阅读示范记为独立掌握。
+- 下一最小任务为M1.2a：实现forwardSSE并接入stream=true分支，使用固定缓冲区逐块Read/Write/Flush。任务与验收见docs/m1-sse-task.md；SSE当前仍501，新增测试与流式集成尚待实现。M1.2b再细化慢客户端、超时和完整取消；registry尚未开始。
+
+## 2026-12-08：M1.2a SSE示例讲解
+
+- 用户已创建forwardSSE，但仍复制非流式ReadAll逻辑，且ServeHTTP的stream=true仍返回501。提供完整参考函数及分支接入示例，未覆盖用户代码。
+- 示例区分非2xx有界错误响应与成功SSE流：校验媒体类型、32KiB缓冲、先处理n>0再判断EOF、Write/Flush及提交后异常终止；不重复发送上游请求，不补DONE。
+- 本次仅提供示例及交接记录，未运行新SSE测试、不宣称参考代码或当前SSE通过验收。下一步由用户填入并接线，再新增同步流式验收并更新原501测试。独立掌握尚待作答，超时/慢客户端专项仍保留。
+
+## 2026-12-08：SSE代码审查与M1.2a验收通过
+
+- 用户已完成forwardSSE及stream=true接线，审查未发现当前任务范围内的新功能缺陷；保留核心实现，仅gofmt。初次go test失败来自旧stream-pending/501断言，已替换为独立流式验收，未改为接受任意状态。
+- 新增internal/gateway/sse_test.go共7项顶层测试；门控真实HTTP首段到达、大于32KiB内容及末段伴EOF、503/媒体类型/超限、读取异常、Write/短写/Flush异常、真实断连取消、总超时提交前后语义均通过。现go test -count=1 -timeout 30s ./...共14项顶层测试通过，go vet ./...通过。
+- 跨语言集成脚本从旧501断言升级为SSE success/truncated子场景，并增加stream=true上游503；现5项测试含6场景通过。普通JSON200/503/504回归保留。没有性能测量，未重跑原64项Python套件，race环境限制仍未解决。
+- 入口日志不再误标nonstream，帮助文本明确总超时包含整个SSE。未修改personal-memo.md、未提交推送。
+- M1.2a最小功能验收通过，非整个M1完成。下一最小任务M1.2b第一步：用户实现每次Write/Flush前更新写截止，真实慢客户端验收；详情docs/m1-stream-timeout-task.md。读取空闲超时、性能对照、registry与路由仍未完成。
+- 用户已阅读SSE/ReadAll/缓冲解释，尚无独立作答或独立实现验收，不将其记为已掌握。

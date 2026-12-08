@@ -57,7 +57,6 @@ func TestRequestValidationDoesNotCallUpstream(t *testing.T) {
 		{"null", "POST", "/v1/chat/completions", "application/json", "null", 400},
 		{"stream-type", "POST", "/v1/chat/completions", "application/json", `{"stream":"false"}`, 400},
 		{"stream-null", "POST", "/v1/chat/completions", "application/json", `{"stream":null}`, 400},
-		{"stream-pending", "POST", "/v1/chat/completions", "application/json", `{"stream":true}`, 501},
 		{"body-limit", "POST", "/v1/chat/completions", "application/json", strings.Repeat("x", 16*1024+1), 413},
 	}
 	for _, tc := range cases {

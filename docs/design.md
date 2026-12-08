@@ -228,3 +228,17 @@ Handler只持固定endpoint与共享Client，不增加worker池/计数。NewHand
 请求context继承与Body关闭按Go1.27.1官方文档核验。入口Transport复用，但Python mock HTTP/1.0不能证明keep-alive收益。默认35秒上游/额外5秒下游写限额仅适用于本步普通响应，SSE阶段必须重新设计。
 
 go build/vet通过；go test中2项校验通过、5项转发未通过（当前501）。race构建因现有cc1不支持64位失败，不安装工具、不声称通过。详细接口与小任务见m1-nonstream-task.md。
+
+## 2026-12-08 M1.1完成验收，下一步M1.2a
+
+用户完成forwardJSON；补齐创建请求失败分支的return并gofmt后，当前真实源码7项Go测试及4项Go进程→Python mock集成通过。集成覆盖200、上游503、超时504和SSE暂不支持501；不产生性能结论。race仍未通过环境构建。
+
+下一步按m1-sse-task.md实现单后端字节流转发：固定缓冲区Read/Write/Flush，保留context与Body关闭。SSE成功路径不ReadAll、不重新请求、不补结束标记；错误响应继续有界缓冲。当前总超时仅作最小演示保护，慢客户端与细化超时另设M1.2b；本次未实现SSE。
+
+## 2026-12-08：M1.2a最小流式转发通过
+
+用户接入forwardSSE；固定32KiB缓冲逐块Write/Flush，先处理n>0后检查EOF，提交后错误以ErrAbortHandler中止。核心逻辑未改，仅gofmt；原请求校验的501断言已由独立SSE测试替代。入口日志/超时帮助文本更新为现有能力。
+
+同步门控的真实HTTP测试证明首段早于流结束到达；另测大事件跨缓冲、n>0伴EOF、错误媒体类型/503/超限、Body关闭、读取/写入/flush失败和真实断连取消。真实总超时提交前504、提交后200状态保持且断流不追加JSON。Python客户端通过Go→mock区分success/truncated。
+
+下一步仅增加每次SSE Write/Flush的截止时间，保留总请求超时；默认5s、Handler配置、不改构造接口是导师提出的初版设计，尚未实现。SetWriteDeadline覆盖原响应写期限，不能假设Server.WriteTimeout仍独立生效。详细任务及慢客户端真实TCP验收见m1-stream-timeout-task.md。

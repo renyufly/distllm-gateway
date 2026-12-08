@@ -18,7 +18,7 @@ import (
 func run() error {
 	listen := flag.String("listen", "127.0.0.1:8080", "gateway listen address")
 	upstream := flag.String("upstream", "http://127.0.0.1:8001/v1/chat/completions", "full configured completion endpoint")
-	timeout := flag.Duration("upstream-timeout", 35*time.Second, "total upstream request timeout for non-stream phase")
+	timeout := flag.Duration("upstream-timeout", 35*time.Second, "total upstream request timeout, including the entire SSE stream")
 	flag.Parse()
 	if *timeout <= 0 {
 		return errors.New("upstream-timeout must be positive")
@@ -36,14 +36,14 @@ func run() error {
 	server := &http.Server{
 		Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 10 * time.Second, IdleTimeout: 60 * time.Second,
-		// Non-stream phase only. Revisit total write limits before adding SSE.
+		// Coarse absolute limit; per-write SSE deadlines are the next task.
 		WriteTimeout: *timeout + 5*time.Second, MaxHeaderBytes: 16 * 1024,
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	serveError := make(chan error, 1)
 	go func() { serveError <- server.ListenAndServe() }()
-	slog.Info("gateway starting", "listen", *listen, "mode", "single_backend_nonstream")
+	slog.Info("gateway starting", "listen", *listen, "mode", "single_backend")
 	select {
 	case err := <-serveError:
 		if !errors.Is(err, http.ErrServerClosed) {
