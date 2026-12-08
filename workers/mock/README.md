@@ -1,6 +1,6 @@
 # M0.1：本地 mock worker
 
-仅模拟 HTTP completion，不加载模型、不计算真实 token 或 KV Cache。依赖 Python 标准库，仅绑定 127.0.0.1。普通 JSON 与 SSE 已实现并通过功能验收。容量、严格取消和故障注入尚未实现，不作为高并发服务器或性能成果。
+仅模拟 HTTP completion，不加载模型、不计算真实 token 或 KV Cache。依赖 Python 标准库，仅绑定 127.0.0.1。普通 JSON、SSE 与生成并发容量已通过功能验收。严格取消和可配置故障注入尚未实现，不作为高并发服务器或性能成果。
 
 ## 启动与普通请求
 
@@ -20,7 +20,7 @@ curl.exe --fail-with-body --max-time 5 http://127.0.0.1:8001/v1/chat/completions
 
 仅支持 model/messages/stream；未知参数会显式拒绝，不能作为完整 OpenAI API 替代。model 固定 mock-model，messages 为非空列表，消息只接受 system/user/assistant 角色和字符串 content。请求最大 16 KiB，必须带 Content-Length，不支持 chunked 请求上传。
 
-配置限制：两类延迟各为 0..5000 ms 整数，输出为 1..128 个模拟 token，总模拟等待不超过 30 秒。读写 socket 超时 5 秒；不会中断 time.sleep，等待中的客户端断连需要 M0.2 专门处理。线程数尚无容量限制，勿用于压测结论。
+配置限制：两类延迟各为 0..5000 ms 整数，输出为 1..128 个模拟 token，总模拟等待不超过 30 秒。--capacity 默认 2，合法范围为 1..1024。生成并发超额返回 429；读写 socket 超时 5 秒，不会中断 time.sleep，等待中的客户端断连需后续专门处理。生成许可不限制 HTTP 线程总数，勿用于高并发性能结论。
 
 ## 运行当前验收测试
 
@@ -28,7 +28,7 @@ curl.exe --fail-with-body --max-time 5 http://127.0.0.1:8001/v1/chat/completions
 python -B -m unittest discover -s workers/mock -p 'test_*.py' -v
 ```
 
-测试通过真实本机 HTTP 请求检查普通响应、配置等待、输入校验、请求长度边界、SSE 内容/结束语义、单 token 边界和逐段到达时间，不要求外网/GPU。10 项测试通过仅表示 M0.1 当前功能验收通过，整个 M0 尚未完成。
+测试通过真实本机 HTTP 请求检查普通响应、配置等待、输入校验、请求长度边界、SSE 内容/结束语义、单 token 边界和逐段到达时间，不要求外网/GPU。test_server.py 的 10 项与 test_capacity.py 的 9 项均通过；test_faults.py 已加入下一任务的 4 项测试，因故障功能未实现而未通过。当前共 23 项，19 项通过；整个 M0 尚未完成。
 
 ## 已实现：handle_stream 流程复习
 
@@ -57,6 +57,10 @@ data: {"id":"...","object":"chat.completion.chunk","created":0,"model":"mock-mod
 
 验收追问：为什么需要空行边界？flush 能保证什么？首内容已发出后失败为什么不能换成 500 JSON？普通响应客户端为什么不能测到真实的首 token 生成时刻？
 
-## 下一项：M0.2a 并发容量
+## 已通过：M0.2a 并发容量
 
-实现任务、插入位置、临界区和测试要求见 [M0.2a 任务说明](../../docs/m0-capacity-task.md)。本段尚未实现；不要将线程式 HTTP 服务等同于已有容量保护。
+实现任务、临界区和测试要求见 [M0.2a 任务说明](../../docs/m0-capacity-task.md)。已有 server 级信号量、非阻塞获取与 finally 释放；capacity=0 校验已修正并通过验收。
+
+## 下一项：M0.2b1 生成前 503
+
+按 [故障任务说明](../../docs/m0-failure-task.md) 增加 failure_mode 配置与 CLI，以及预留成功后 try 内的故障分支。test_faults.py 已写好并确认当前缺少该能力，不要跳过测试或将红色测试当成既有功能退化。

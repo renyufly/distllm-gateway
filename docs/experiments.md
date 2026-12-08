@@ -103,3 +103,21 @@ curl.exe --fail-with-body --max-time 5 http://127.0.0.1:8001/v1/chat/completions
 - 时间线配置：ttft_ms=200、token_interval_ms=200、output_tokens=3。一次实测首内容 201.6 ms，后续间隔 200.7/200.7 ms。客户端使用 monotonic 并按空行记录事件完成时间；测试用宽松的下界检查首段/间隔，观察结果仅为功能探测，不是分位数、吞吐或性能收益。
 - CLI/curl -N 另用 200/50/4 配置、系统分配端口；观察到四个正确内容事件、一个 stop 结束事件、唯一 [DONE]，进程已清理。该探测未保存延迟样本或声称精确 TTFT。
 - 未进行并发容量、断连回收、故障注入与负载基线。M0.2a 下一步测试需求见 m0-capacity-task.md；E001 仍未完成。
+
+## E005：容量测试（2026-12-08，18 通过 / 1 失败）
+
+执行 python -B -m unittest discover -s workers/mock -p 'test_*.py' -v，获准的沙箱外本机回环。原 10 项加新 9 项，共 19 项；唯一失败为 test_capacity_rejects_zero_negative_bool_and_out_of_range 的 capacity=0 子用例，ValueError 未抛出。其余 18 项通过。
+
+新增测试用配置 0/0/1、capacity=1 或 2，通过测试 handler 的 Event gate 在真实生成准入后暂停请求，稳定构造满载，再显式放行并等待请求清理结束；不以任意 sleep 猜测并发关系。capacity=1024 仅作合法配置启动冒烟，不是 1024 并发负载实验。
+
+异常测试在普通/SSE 生成入口、响应 header 提交前/后注入 ConnectionResetError，覆盖生产 acquire/finally/release 和 do_POST 错误路径。提交后客户端收到 200 空响应，测试将其视为截断，不接受伪造完成。未验证真实客户端断连速度，不宣称 GPU/模型资源回收。
+
+CLI 测试使用 --capacity -1，确认配置校验返回退出码 2；没有启动持久进程或外部网络访问。本次是功能验收，无吞吐或缓存收益结论。下一步修正 capacity=0 后重跑。
+
+## E006：容量复测与下一任务红色测试（2026-12-08）
+
+运行同一 unittest discover 命令。加入新测试前，用户已修正 capacity 下界，19 项全部通过。
+
+随后加入 test_faults.py 四项验收，再运行全套：23 项中既有 19 项通过；新增 CLI 用例失败（不认识 --failure-mode），新增其他三项因 MockConfig 缺少 failure_mode 参数未通过（报告共 8 个错误子用例）。这是下一任务尚未实现的明确红色状态，不是故障功能已验收。
+
+新测试计划用 capacity=1 和 0/0/1 模拟参数，经真实 HTTP 连续请求生成前 503，并通过测试 finish 观察确认 finally 完成；但当前因缺配置接口，尚未进入该故障路径。未声称已观察 503 或资源释放。无吞吐/取消时延结论。

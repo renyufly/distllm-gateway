@@ -158,3 +158,13 @@ L3 建议判据：能解释机制并独立完成局部实现；L4：能处理边
 - M0.1 只通过功能验收，不代表性能基线或完整 M0 完成。sleep 期间取消及时性仍未解决。
 - 下一项 [M0.2a](m0-capacity-task.md) 建议用每 server 一个 BoundedSemaphore 管理生成容量，默认 capacity=2，1..1024，非阻塞预留，满载返回 429/worker_overloaded；只在成功获取后由统一 finally 释放，普通/SSE 共享许可。
 - 以上容量方案是本次布置给用户的实现任务，尚未落地。它不限制 HTTP 连接/线程总数，不增加队列或第二份权威 inflight 计数；后续故障/取消与负载任务分别验收。
+
+## 2026-12-08 容量代码与测试检查
+
+用户已落实 server 级 BoundedSemaphore、CLI --capacity、校验后非阻塞准入、429 与普通/SSE 共用 finally 释放；导师按用户要求新增独立 test_capacity.py。全套 19 项中 18 通过，capacity=0 未抛 ValueError。该配置会创建无许可的池，必须修正 lower 的字段判断后再通过 M0.2a 验收。本次未修改用户容量实现；异常测试仅用 handler 注入 OSError 验证释放，不代表真实断连/取消及时性。
+
+## 2026-12-08 M0.2a 复测与故障任务
+
+capacity 下界已由用户修正，19 项既有测试全部通过。下一任务仅实现确定性生成前故障：failure_mode 默认 none，可选 http_error；校验请求和预留许可后，在已有 try 内返回 503 JSON/injected_failure，再由 finally 释放。CLI 使用固定 choices，不添加 prompt/request 故障字段，不引入概率或动态热更新。
+
+导师已直接编写 test_faults.py 四项验收并观察其未通过，原因是 MockConfig 和 CLI 尚无 failure_mode。业务代码未变。下一目标为全部 23 项通过；流中断、超时和真实取消后续各自验收，见 [任务说明](m0-failure-task.md)。

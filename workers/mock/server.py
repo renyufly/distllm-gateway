@@ -6,6 +6,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import time
 import uuid
+import threading
 
 
 MAX_BODY_BYTES = 16 * 1024
@@ -17,12 +18,14 @@ class MockConfig:
     ttft_ms: int = 200
     token_interval_ms: int = 50
     output_tokens: int = 4
+    capacity: int = 2  # 
 
     def __post_init__(self):
         for name, upper in [("ttft_ms", 5000), ("token_interval_ms", 5000),
-                            ("output_tokens", 128)]:
+                            ("output_tokens", 128),
+                            ("capacity", 1024)]:
             value = getattr(self, name)
-            lower = 1 if name == "output_tokens" else 0
+            lower = 1 if name in ("output_tokens", "capacity")  else 0
             if type(value) is not int or not lower <= value <= upper:
                 raise ValueError(f"{name} must be an integer in {lower}..{upper}")
         if self.completion_delay_ms > 30000:
@@ -133,11 +136,23 @@ class MockHandler(BaseHTTPRequestHandler):
         except (ValueError, RecursionError):
             self.send_problem(400, "invalid_request", "invalid JSON or unsupported request fields")
             return
-        if stream:
-            # 逐段发送 SSE 响应
-            self.handle_stream()
+        ''' 完成全部 JSON/字段校验 '''
+        if not self.server.generation_slots.acquire(blocking=False):
+            self.send_problem(429, "worker_overloaded", "worker_overloaded")
             return
-        
+        try:
+            if stream:
+                '''逐段发送 SSE 响应 '''
+                self.handle_stream()
+                return
+            else:
+                ''' 普通响应 '''
+                self.handle_non_stream()
+            
+        finally:
+            self.server.generation_slots.release()
+
+    def handle_non_stream(self):
         config = self.server.config
         time.sleep(config.completion_delay_ms / 1000)
         self.send_json(200, {
@@ -146,8 +161,8 @@ class MockHandler(BaseHTTPRequestHandler):
             "created": int(time.time()),
             "model": MODEL,
             "choices": [{"index": 0,
-                         "message": {"role": "assistant", "content": "".join(config.tokens())},
-                         "finish_reason": "stop"}],
+                            "message": {"role": "assistant", "content": "".join(config.tokens())},
+                            "finish_reason": "stop"}],
         })
 
     def handle_stream(self):
@@ -216,6 +231,8 @@ class MockHTTPServer(ThreadingHTTPServer):
     def __init__(self, config, port):
         self.config = config
         super().__init__(("127.0.0.1", port), MockHandler)
+        
+        self.generation_slots = threading.BoundedSemaphore(config.capacity)
 
 
 def create_server(config, port=0):
@@ -229,9 +246,12 @@ def main():
     parser.add_argument("--ttft-ms", type=int, default=200)
     parser.add_argument("--token-interval-ms", type=int, default=50)
     parser.add_argument("--output-tokens", type=int, default=4)
+
+    parser.add_argument("--capacity", type=int, default=2)
     args = parser.parse_args()
+
     try:
-        config = MockConfig(args.ttft_ms, args.token_interval_ms, args.output_tokens)
+        config = MockConfig(args.ttft_ms, args.token_interval_ms, args.output_tokens, args.capacity)
         if not 0 <= args.port <= 65535:
             raise ValueError("port must be in 0..65535 (0 selects a free port)")
     
@@ -241,11 +261,9 @@ def main():
     with create_server(config, args.port) as httpd:
         print(f"Mock worker (no model): http://127.0.0.1:{httpd.server_port}", flush=True)
         try:
-            httpd.serve_forever()
-        
+            httpd.serve_forever()  
         except KeyboardInterrupt:
             pass
-
 
 if __name__ == "__main__":
     main()

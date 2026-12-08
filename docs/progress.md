@@ -117,3 +117,23 @@
 - 用户实现 docs/m0-capacity-task.md 中的 M0.2a：MockConfig.capacity、server 级 BoundedSemaphore、非阻塞获取、429、普通/SSE 统一 finally 释放；先写新增失败测试再实现。
 - 此次已完成需求解释、方案与验收任务布置，容量代码尚未编写。容量不限制连接/线程总数，不自动解决 sleep 内的即时取消。
 - 后续顺序为故障/超时/取消注入、固定种子直连负载，再进入 M1。GPU 资源/预算与 vLLM 版本未决状态不变；无提交/推送。
+
+## 2026-12-08：编写并运行容量测试
+
+- 用户已实现容量主体。按本次请求新增 workers/mock/test_capacity.py（9 项测试），保留原 test_server.py（10 项）；只改测试与交接文档，未改 server.py 或用户 personal-memo.md。
+- 真实 HTTP + 生产信号量，Event gate 稳定同步容量持有/请求结束；无任意 sleep 猜测、无替换 semaphore、无读取私有计数。
+- 获准在沙箱外执行 python -B -m unittest discover -s workers/mock -p 'test_*.py' -v：19 项中 18 通过、1 失败。唯一失败为 capacity=0 应非法却未抛 ValueError。
+- 已通过：正容量边界、CLI 传参、普通/SSE 共用过载保护、成功释放、capacity=2 接收两请求/拒绝第三个、非法请求不占用/释放许可、提交前后注入 OSError 的释放、不同 worker 的池独立。
+- 静态定位：MockConfig.__post_init__ 的 lower 只对 output_tokens 取 1，capacity 应同样取 1。此项保留给用户修正后复测，不报告 M0.2a 已完成。
+- 异常释放为受控 handler 注入；真实断连及时性/取消回收、可配置故障注入和负载基线尚未验收。
+- 当前 Git 已有 main 历史（与早期无提交状态不同）；本次保留用户修改，不切分支、不提交/推送。知识掌握情况无新增独立验收结论。
+- 下一项：用户修正 capacity 下界，重跑全套测试；通过后进入 M0.2b。
+
+## 2026-12-08：M0.2a 通过，开始 M0.2b1
+
+- 已确认用户修正 capacity 下界；先复测既有全部 19 项，结果全部通过。M0.2a 生成容量功能验收完成，真实取消尚未验收。
+- 下一小任务为生成前 HTTP 503 注入，先不叠加流中断/延迟/随机故障。已在 docs/m0-failure-task.md 解释 400/429/503、配置结构、插入位置、finally 和测试要求。
+- 延续用户要求导师编写测试的协作安排，新增 workers/mock/test_faults.py 四项；全套 23 项执行后，既有 19 项通过，新四项尚未通过（CLI 一项失败；三项测试因缺 failure_mode 接口报错，其中非法值测试有多个错误子用例）。没有跳过测试或掩盖红色状态。
+- 本次不改 server.py，不替用户实现故障分支；测试先行已确认缺少能力。其余文档状态已同步；用户 personal-memo.md 保留不动。
+- 用户下一步：MockConfig 增加字符串 failure_mode 与单独合法值校验，CLI 增加 choices/传参，预留成功后的 try 内增加 503/injected_failure 分支；普通/SSE 行为与 finally 保持原样。完成后目标为全套 23 项通过。
+- 尚未进行本段知识验收或性能实验，不新增掌握结论。后续为流中断、真实超时/取消与固定种子负载基线；整个 M0 未完成。
