@@ -190,3 +190,19 @@ capacity 下界已由用户修正，19 项既有测试全部通过。下一任�
 新增 test_cancellation.py 通过真实连接观察 SSE 首内容前 timeout、首段后显式关闭、普通响应头 timeout；生产 sleep/socket 未 mock。finish 观察发生在真实请求 finally 之后，再验证 capacity=1 下新请求成功。当前只能证明有界配置下最终清理；未保证即时取消或真实引擎停止。
 
 全套 33 项通过。下一任务 [单请求测量客户端](m0-client-task.md) 先区分 success/http_error/truncated/timeout/cancelled/transport_error/protocol_error，记录客户端时间点；负载生成、随机种子与汇总随后加入。
+
+## 2026-12-08 M0.3a 客户端脚手架
+
+采用标准库 http.client/json/time，先编写客户端验收并确认缺 client 模块，再实现 HTTP/CLI 与有界 SSE 分帧。输入先校验，网络阶段记录 monotonic；socket I/O timeout 不宣称总 deadline。结果不包含请求/输出正文，仅固定安全错误码和测量字段，普通响应无法观测的 TTFT/TPOT/token 数均为空。
+
+iter_sse_data 负责 64 KiB 事件/1 MiB 总体限制、CRLF/注释/多行 data；consume_sse 负责语义、模拟 token 计数和终态，由用户完成。尚未实现的消费函数显式抛 NotImplementedError，不伪造失败分类；外层 finally 仍清理连接。
+
+客户端 16 项中 10 已通过，6 项消费函数验收未完成；既有 worker 33 项复测通过。测试不依赖用户可改的请求示例；Windows 不监听端口可能表现为 timeout，传输错误改用真实 peer EOF 验收。下一最小任务与函数步骤见 m0-client-task.md，尚无并发负载工具。
+
+## 2026-12-08 M0.3a 通过与 M0.3b trace
+
+用户的 consume_sse 已在当前文件中完成，客户端 16 项与 worker 33 项全部通过；移除过时未实现说明，保留用户核心逻辑。
+
+导师辅助实现 trace_generator.py：metadata 首行 + 请求 JSONL，局部 RNG、确定 ID、计划到达偏移、请求级共享分组。共享前缀按字符构造，输入等字符长度不等 token 长度；不声明缓存命中。floor(count*ratio) 后报告实际请求比例。生成器/运行时版本与文件 hash 用于复现，CLI 排他创建输出，不覆盖原文件。
+
+新增 7 项测试通过，当前合计 56 项通过。8 请求示例仅为合成输入，不是性能结果。下一项顺序重放固定并发1，与真正开放环分开，见 m0-trace-task.md。

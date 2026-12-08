@@ -1,0 +1,5 @@
+{
+  "model": "mock-model",
+  "messages": [{"role": "user", "content": "Hello"}],
+  "stream": false
+}

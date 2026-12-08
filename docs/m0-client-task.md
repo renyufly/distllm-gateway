@@ -1,6 +1,6 @@
 # M0.3a：单请求测量客户端
 
-状态：下一项用户实现任务，尚未编写客户端。前置：mock 普通/SSE、容量、503、截断及客户端超时/关闭后的最终回收验收已通过；不代表即时取消或性能基线完成。定位 P0/L3。
+状态：用户已完成 consume_sse，客户端 16 项和 worker 33 项全部通过，M0.3a 功能验收完成。下一步 [M0.3b trace](m0-trace-task.md) 已辅助实现；负载重放/基线仍待推进。定位 P0/L3，不代表即时取消或性能收益。
 
 ## 为什么先做单请求
 
@@ -61,3 +61,24 @@ SSE 按空行结束一个事件，识别 data 行，网络 read/chunk 不能直�
 现有 worker 的 time.sleep 不由客户端断连立即打断。test_cancellation.py 已用真实本机连接验证最终 cleanup 和 capacity 恢复；约 201–291 ms 的本次小样本不是保证上界。负载工具记录客户端终态，worker 清理时间另记，不能混为一个“取消耗时”。
 
 学习追问：为什么 HTTP 200 + EOF 仍可能失败？为什么客户端 timeout 后 worker 还能占名额？为什么普通响应不能准确给出 TTFT？只统计成功请求的 P99 会掩盖什么？
+
+## 当前代码与用户实现步骤
+
+已创建 benchmarks/client.py、test_client.py、request.json 与 README.md。导师实现 run_request 的连接管理、结果初始化、普通 JSON/HTTP 错误/超时/传输错误和 CLI；iter_sse_data 已提供有界分帧。用户本次只实现 consume_sse(response, result, started, cancel_after_tokens)，原地更新 result，不返回另一份结果、不关闭连接，也不吞掉 TimeoutError/OSError；它们由外层统一分类和 finally 清理。
+
+建议按下列顺序完成：
+
+1. 删除 NotImplementedError，初始化 finish_seen=False；遍历 iter_sse_data(response) 得到每个完整 data 字符串。
+2. 如果 data 为 [DONE]，先设置 done_received=True（这是实际观测），再检查是否已经看到合法完成事件；没有则抛 ProtocolError，有则置 status=success 并 return。
+3. 其他 data 用 JSON 解析，校验是 chat.completion.chunk、单个 index=0 的 choice、delta 为字典、finish_reason 合法。坏 JSON/结构/content 类型通过 ProtocolError 或现有 JSON 异常交给外层，不打印正文。
+4. delta.content 若存在必须是字符串。只有非空字符串增加 output_tokens；role 事件、空内容、结束事件均不计数。时间在客户端读到事件时用 monotonic 记录，不使用 created 作为延迟。
+5. 每个非空内容事件计算 now_ms=(monotonic()-started)*1000；首次记录 first_content_ms，增加计数后，至少两个模拟 token 时更新 tpot_ms=(now_ms-first_content_ms)/(count-1)。逐事件更新，才能在后续超时/取消时保留部分测量。
+6. finish_reason 为 stop/length/content_filter 时记录 finish_seen；不得将任意非空理由当完成。结束事件之后的额外内容、重复完成等不符合当前单 choice 契约的情况可明确拒绝；不把收到 finish 单独当全部成功，仍须等 [DONE]。
+7. 处理完当前事件后，若达到非空内容数量的 cancel_after_tokens，置 status=cancelled、error_code=client_cancelled，并 return。外层 finally 会关闭连接，不等待 worker 清理，也不补造 [DONE]。
+8. 循环自然结束仍没成功时置 status=truncated、error_code=missing_done。HTTP 200 保留，不改为成功。只有一个 token 时 tpot_ms 保持 null。
+
+实现时先让 success/empty-content/single-token 路径通过，再处理 truncated、cancelled 与畸形事件；首内容前 timeout 只要真正开始读取且不吞异常，外层即可正确分类。result 的 token_count_kind 固定为 mock_content_events，非流式 output_tokens 为 null。
+
+运行 benchmarks 套件后，再运行 worker 回归；合计目标为 49 项通过。目前正常 SSE 故意以 NotImplementedError 明示未完成，不能把这些红色测试写为通过。CLI 示例见 benchmarks/README.md。
+
+最新验收：上述待实现说明为教学过程，用户已补全函数并通过实际文件的全部 16 项客户端测试；worker 33 项复测通过。参考函数验证不再是唯一证据。新增 trace 生成器后 benchmarks 套件增加 7 项，当前两套合计 56 项通过。

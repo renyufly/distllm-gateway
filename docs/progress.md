@@ -173,3 +173,28 @@
 - 当前能力是最终回收，time.sleep 期间即时取消尚未实现。客户端结束、写入发现断连、finally 释放、handler finish 必须区分，测试不代表 GPU 计算停止。
 - 下一最小任务为 docs/m0-client-task.md：用户实现单请求客户端和准确结果分类/时间测量，导师继续辅助验收测试；本次尚未创建 benchmarks 代码。随后才做固定种子负载和直连基线，整个 M0 未完成。
 - 已讨论相关机制但未进行新的独立知识问答，不记作掌握。无提交/推送，用户 personal-memo.md 保留不动。
+
+## 2026-12-08：进入 M0.3a
+
+- 先写 benchmarks/test_client.py，再运行确认 client 模块缺失；随后创建 client.py、独立 request.json、README.md。未新增依赖、未修改 worker 核心逻辑。
+- 已实现标准库 HTTP/CLI、参数校验、安全结果字段、普通响应/HTTP 错误/超时/传输错误和有界 SSE 分帧；consume_sse 故意留 NotImplementedError，集中交给用户完成事件语义/测量/终态。
+- 实测客户端 16 项：10 项通过，6 项 SSEClassificationTests 方法尚未通过（含畸形流子用例共报告 9 errors），均因消费函数未实现；没有跳过或伪报全通过。
+- 修正两个测试夹具假设：CLI 使用独立临时普通请求，不依赖用户已改为 stream=true 的示例；Windows 不监听端口可能超时，使用真实服务端响应头前关闭来确定性验收 transport_error。生产异常分类未为这些假设而修改。
+- 既有 worker 全部 33 项另行复测通过。新客户端测试需独立运行 -s benchmarks；两套合计 49 项，当前 43 项通过/6 项待实现。
+- 下一最小任务：按 docs/m0-client-task.md 的八步实现 consume_sse，先普通内容/空事件/finish/DONE，再截断、取消和测量；连接清理由外层负责。目标两套全部通过后才做固定种子 trace 与负载基线。
+- 未进行新的知识独立验收，不将看到说明记为掌握；无 benchmark 性能结论，无提交/推送，用户已有文件保留。
+
+## 2026-12-08：consume_sse 编写指导
+
+- 重新读取用户当前文件，consume_sse 中的 for iter_sse_data(response) 尚不构成合法 Python 循环；需要 for data in iter_sse_data(response):。
+- 按用户询问提供完整函数参考，解释 DONE/finish 状态、单 choice 校验、非空内容计数、逐事件更新时间与取消/EOF 分类。未覆盖用户文件，未将提供参考记为用户独立掌握。
+- 将参考函数仅在内存中替换后，运行六项 SSE 分类与三项分帧测试，9 项通过；该结果仅属于参考版本，原 client.py 的未完成语法及完整两套测试本次未复验，不宣称项目已全部通过。
+- 下一项：用户完成当前函数并移除 NotImplementedError，再运行 benchmarks 16 项及 worker 33 项全量验收。
+
+## 2026-12-08：M0.3a 通过，M0.3b trace 完成
+
+- 复查用户 consume_sse，未发现阻断当前 mock 子集验收的问题；当前文件客户端16项、worker33项全部通过，M0.3a 功能完成。仅整理过时说明/未实现 CLI 提示，未代改用户事件核心逻辑。
+- 按脚手架可辅助生成的协作约定，先写7项 trace 测试并确认缺模块，再实现 benchmarks/trace_generator.py。benchmarks 全部23项通过，结合本次worker33项，合计56项通过。
+- 已生成 benchmarks/trace-demo.jsonl（8请求、seed42、共享请求0.5、间隔100ms），仅输入清单，未发压；分组按字符，未验证 tokenizer/KV。metadata记录运行时/生成器和取整后实际比例。
+- docs/m0-trace-task.md 写明格式、取舍与下一任务。用户下一小任务为顺序重放：识别 metadata/request、调用 run_request、关联 trace_request_id、保存每请求终态与时间。先固定并发1闭环，不按计划偏移宣称开放环。
+- 同时保留后续固定并发/开放环、固定种子直连原始结果和性能基线，M0尚未整体完成。无性能提升或知识独立掌握结论，无提交/推送，personal-memo.md未修改。

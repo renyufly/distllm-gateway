@@ -159,3 +159,34 @@ CLI 测试使用 --capacity -1，确认配置校验返回退出码 2；没有启
 均观察到真实 OSError，实际请求 finally 执行结束后观察 handler.finish，随后新请求 HTTP 200 验证额度恢复。时间为单次样本，不等于精确 release 时刻，也不构成保证上界；测试用 2 秒等待清理的宽限仅适用于这些小配置，不能外推所有 30 秒模拟等待。
 
 没有强制 TCP RST、没有模拟 socket/替换 sleep，也未验证实时中断等待。该结果明确展示客户端退出不等于 worker 立即释放。下一步客户端分类/测量与负载基线尚未实现；无吞吐或 GPU 收益结论。
+
+## E011：M0.3a 脚手架验收（2026-12-08，部分完成）
+
+先运行客户端测试，确认缺 client 模块；实现脚手架后，修正两项夹具问题：CLI 独立临时 JSON 请求，传输错误用真实 peer 在响应 header 前关闭（不假定 Windows 本机拒绝连接必在 200 ms 内返回）。
+
+```powershell
+python -B -m unittest discover -s benchmarks -p 'test_*.py' -v
+python -B -m unittest discover -s workers/mock -p 'test_*.py' -v
+```
+
+最新实测：客户端 16 项中 10 通过，6 个 SSE 消费/分类测试方法因 NotImplementedError 未通过（含子用例共 9 errors）；worker 33 项全部通过。客户端正常模式、错误状态、header timeout、peer EOF、CLI 单行 JSON、有界分帧已验收；真实正常 SSE 的统计/截断/取消仍待用户实现，不能把新套件记为全通过。
+
+测试基于本机回环，获准的沙箱外执行；未访问模型/GPU或外部网络。普通结果不记录内容，非流式 first_content/tpot/output_tokens 为空。未生成随机负载、原始 trace 或性能基线；M0 尚未完成。
+
+## E012：讲解参考函数验证（2026-12-08）
+
+为说明 consume_sse 写法，仅在内存中替换该函数，运行 test_client.SSEClassificationTests 六项及 SSEFramingTests 三项，9 项通过。真实本机 HTTP，未修改用户 client.py。该验证不等于用户当前文件或完整 49 项通过，不产生 benchmark 数据。
+
+## E013：单请求验收与 trace 生成（2026-12-08）
+
+用户完成 consume_sse 后，实际文件的客户端16项与worker33项均通过。随后先写7项trace测试并确认缺模块，实现生成器后 benchmarks 全套23项通过；本次两套共56项通过。
+
+生成命令（输出文件已存在，不重复覆盖）：
+
+```powershell
+python -B benchmarks/trace_generator.py --count 8 --seed 42 --shared-ratio 0.5 --interval-ms 100 --output benchmarks/trace-demo.jsonl
+```
+
+产物：1行metadata + 8行请求；Python3.13.5、generator=distllm-synthetic-text-v1、4个共享组请求、构造前缀448字符、tokenizer=null。SHA256：8f018a17ab7cd0f4f7ade017b85ee7e22a381c00c5fd03b941b325bd366b47ae。
+
+验证同种子记录一致、不同种子实际payload变化、共享取整/等字符长度、计划偏移、RNG隔离、CLI JSONL与拒绝覆盖。没有发送此trace、没有实际到达率/吞吐/分位数结果；计划间隔100ms不等于已验证10请求/s。下一步顺序重放后才保存直连测量结果，闭环与开放环另报。
