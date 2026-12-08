@@ -168,3 +168,7 @@ L3 建议判据：能解释机制并独立完成局部实现；L4：能处理边
 capacity 下界已由用户修正，19 项既有测试全部通过。下一任务仅实现确定性生成前故障：failure_mode 默认 none，可选 http_error；校验请求和预留许可后，在已有 try 内返回 503 JSON/injected_failure，再由 finally 释放。CLI 使用固定 choices，不添加 prompt/request 故障字段，不引入概率或动态热更新。
 
 导师已直接编写 test_faults.py 四项验收并观察其未通过，原因是 MockConfig 和 CLI 尚无 failure_mode。业务代码未变。下一目标为全部 23 项通过；流中断、超时和真实取消后续各自验收，见 [任务说明](m0-failure-task.md)。
+
+## 2026-12-08 故障实现审查补充
+
+用户已实现配置校验与 try 内 503 分支，原 23 项测试通过；新增合法 CLI 参数端到端测试后为 23/24 通过。main 创建 MockConfig 遗漏 args.failure_mode，导致命令行故障模式实际仍为 none。该配置入口未修正前不将本阶段标为完成。非法参数拒绝与合法参数实际生效须分别测试。

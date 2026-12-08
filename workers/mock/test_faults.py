@@ -1,14 +1,16 @@
 """M0.2b1 acceptance: deterministic HTTP failure before generation.
 
-These tests intentionally remain red until the new failure_mode is implemented.
-They use real HTTP; the observer only signals that request cleanup has ended.
+Tests cover configuration, real HTTP behavior and CLI-to-worker propagation.
+The observer only signals that request cleanup has ended.
 """
 
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 import http.client
 import json
 from pathlib import Path
 import queue
+import re
 import subprocess
 import sys
 import threading
@@ -61,6 +63,39 @@ def post(httpd, finished, stream=False, invalid=False):
 
 
 class PreGenerationFailureTests(unittest.TestCase):
+    def test_cli_http_error_mode_reaches_live_worker(self):
+        worker = subprocess.Popen(
+            [sys.executable, "-B", str(Path(server.__file__).resolve()),
+             "--port", "0", "--ttft-ms", "0", "--token-interval-ms", "0",
+             "--output-tokens", "1", "--capacity", "1", "--failure-mode", "http_error"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+        )
+        # Bound startup wait, and stop the process before waiting for reader cleanup.
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            try:
+                ready = pool.submit(worker.stdout.readline).result(timeout=3).strip()
+                match = re.search(r"http://127\.0\.0\.1:(\d+)$", ready)
+                self.assertIsNotNone(match, f"unexpected worker startup: {ready!r}")
+                connection = http.client.HTTPConnection("127.0.0.1", int(match.group(1)), timeout=2)
+                try:
+                    connection.request("POST", "/v1/chat/completions", json.dumps({
+                        "model": "mock-model", "messages": [{"role": "user", "content": "test"}],
+                        "stream": True,
+                    }), {"Content-Type": "application/json"})
+                    response = connection.getresponse()
+                    body = response.read()
+                    self.assertEqual(response.status, 503)
+                    self.assertEqual(json.loads(body)["error"]["code"], "injected_failure")
+                finally:
+                    connection.close()
+            finally:
+                if worker.poll() is None:
+                    worker.terminate()
+                worker.wait(timeout=3)
+                worker.stdout.close()
+                worker.stderr.close()
+
     def test_unknown_failure_mode_is_rejected(self):
         for mode in ["", "random", True, None, 1, []]:
             with self.subTest(mode=mode):

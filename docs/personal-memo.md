@@ -63,3 +63,13 @@ handle_stream()
 
 A 或 B 结束后释放名额，下一个请求才可以进入。普通响应和 SSE 都占用名额，SSE 要等整条流发送结束才释放。
 
+docs\m0-capacity-task.md
+
+## **M0.2b1：模拟生成前失败**
+
+给 mock worker 加一个**“故意返回错误”的开关**，模拟真实推理后端暂时不可用。
+
+让 worker 能稳定返回 503，后续用于验证 Go 网关如何处理上游错误。
+
+docs\m0-failure-task.md
+

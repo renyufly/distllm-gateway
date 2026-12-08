@@ -19,6 +19,7 @@ class MockConfig:
     token_interval_ms: int = 50
     output_tokens: int = 4
     capacity: int = 2  # 
+    failure_mode: str = "none"
 
     def __post_init__(self):
         for name, upper in [("ttft_ms", 5000), ("token_interval_ms", 5000),
@@ -28,8 +29,11 @@ class MockConfig:
             lower = 1 if name in ("output_tokens", "capacity")  else 0
             if type(value) is not int or not lower <= value <= upper:
                 raise ValueError(f"{name} must be an integer in {lower}..{upper}")
+            
         if self.completion_delay_ms > 30000:
             raise ValueError("total simulated completion delay must be <= 30000 ms")
+        if self.failure_mode not in ("none","http_error"):
+            raise ValueError("failure_mode must be 'none' or 'http_error'.")
 
     @property
     def completion_delay_ms(self):
@@ -141,14 +145,20 @@ class MockHandler(BaseHTTPRequestHandler):
             self.send_problem(429, "worker_overloaded", "worker_overloaded")
             return
         try:
-            if stream:
-                '''逐段发送 SSE 响应 '''
-                self.handle_stream()
+            config = self.server.config
+            ''' 判断 failure_mode '''
+            if config.failure_mode == "http_error":
+                self.send_problem(503, "injected_failure", "configured mock worker failure")
                 return
-            else:
-                ''' 普通响应 '''
-                self.handle_non_stream()
-            
+            else: 
+                if stream:
+                    '''逐段发送 SSE 响应 '''
+                    self.handle_stream()
+                    return
+                else:
+                    ''' 普通响应 '''
+                    self.handle_non_stream()
+                
         finally:
             self.server.generation_slots.release()
 
@@ -248,10 +258,18 @@ def main():
     parser.add_argument("--output-tokens", type=int, default=4)
 
     parser.add_argument("--capacity", type=int, default=2)
+    parser.add_argument("--failure-mode", type=str, choices=("none", "http_error"), default="none")
     args = parser.parse_args()
 
     try:
-        config = MockConfig(args.ttft_ms, args.token_interval_ms, args.output_tokens, args.capacity)
+        config = MockConfig(
+            args.ttft_ms,
+            args.token_interval_ms,
+            args.output_tokens,
+            args.capacity,
+            failure_mode=args.failure_mode,
+        )
+        
         if not 0 <= args.port <= 65535:
             raise ValueError("port must be in 0..65535 (0 selects a free port)")
     

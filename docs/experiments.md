@@ -121,3 +121,11 @@ CLI 测试使用 --capacity -1，确认配置校验返回退出码 2；没有启
 随后加入 test_faults.py 四项验收，再运行全套：23 项中既有 19 项通过；新增 CLI 用例失败（不认识 --failure-mode），新增其他三项因 MockConfig 缺少 failure_mode 参数未通过（报告共 8 个错误子用例）。这是下一任务尚未实现的明确红色状态，不是故障功能已验收。
 
 新测试计划用 capacity=1 和 0/0/1 模拟参数，经真实 HTTP 连续请求生成前 503，并通过测试 finish 观察确认 finally 完成；但当前因缺配置接口，尚未进入该故障路径。未声称已观察 503 或资源释放。无吞吐/取消时延结论。
+
+## E007：故障功能与 CLI 入口复核（2026-12-08）
+
+用户实现后原 23 项通过；直接构造 failure_mode=http_error 的服务已观察到预期 503 JSON、400 校验优先及 capacity=1 连续请求不泄漏。
+
+补充合法 CLI 参数端到端测试后，执行完整 unittest discover：24 项中 23 通过，test_cli_http_error_mode_reaches_live_worker 失败（200 != 503）。命令使用 --port 0 --ttft-ms 0 --token-interval-ms 0 --output-tokens 1 --capacity 1 --failure-mode http_error；在临时服务就绪后发送 stream=true 请求。实际仍生成正常 SSE，原因是 CLI 构造 MockConfig 未传故障参数。
+
+临时进程和连接已清理；本次新增回归测试，未修改服务实现。无性能或真实取消结论。

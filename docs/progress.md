@@ -137,3 +137,11 @@
 - 本次不改 server.py，不替用户实现故障分支；测试先行已确认缺少能力。其余文档状态已同步；用户 personal-memo.md 保留不动。
 - 用户下一步：MockConfig 增加字符串 failure_mode 与单独合法值校验，CLI 增加 choices/传参，预留成功后的 try 内增加 503/injected_failure 分支；普通/SSE 行为与 finally 保持原样。完成后目标为全套 23 项通过。
 - 尚未进行本段知识验收或性能实验，不新增掌握结论。后续为流中断、真实超时/取消与固定种子负载基线；整个 M0 未完成。
+
+## 2026-12-08：生成前 503 代码审查
+
+- 读取用户新实现，原 23 项全部通过：程序化 MockConfig 的故障、普通/SSE 503 JSON、重复失败释放与请求校验顺序均正确。
+- 静态发现 main 解析了 --failure-mode，却在创建 MockConfig 时遗漏 args.failure_mode；合法 CLI 启动不会启用故障。
+- 新增 test_cli_http_error_mode_reaches_live_worker，使用临时真实 CLI 进程与 HTTP 请求复现 200 != 503。全套当前 24 项，23 通过、1 失败，临时进程已清理。
+- 当前唯一阻断修正：创建 MockConfig 时传 failure_mode=args.failure_mode。用户修正并复测后才进入流中断任务；本次未改 server.py，不新增知识掌握/性能结论。
+- failure_mode 校验当前位于整数循环内，会重复检查四次，属可整理项；错误消息 http_mode 与实际字段名不一致，整理时可一并修改。

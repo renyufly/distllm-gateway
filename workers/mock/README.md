@@ -1,6 +1,6 @@
 # M0.1：本地 mock worker
 
-仅模拟 HTTP completion，不加载模型、不计算真实 token 或 KV Cache。依赖 Python 标准库，仅绑定 127.0.0.1。普通 JSON、SSE 与生成并发容量已通过功能验收。严格取消和可配置故障注入尚未实现，不作为高并发服务器或性能成果。
+仅模拟 HTTP completion，不加载模型、不计算真实 token 或 KV Cache。依赖 Python 标准库，仅绑定 127.0.0.1。普通 JSON、SSE 与生成并发容量已通过；生成前 503 分支已实现，但 CLI 参数传递遗漏待修正。严格取消与流中断尚未实现，不作为高并发服务器或性能成果。
 
 ## 启动与普通请求
 
@@ -28,7 +28,7 @@ curl.exe --fail-with-body --max-time 5 http://127.0.0.1:8001/v1/chat/completions
 python -B -m unittest discover -s workers/mock -p 'test_*.py' -v
 ```
 
-测试通过真实本机 HTTP 请求检查普通响应、配置等待、输入校验、请求长度边界、SSE 内容/结束语义、单 token 边界和逐段到达时间，不要求外网/GPU。test_server.py 的 10 项与 test_capacity.py 的 9 项均通过；test_faults.py 已加入下一任务的 4 项测试，因故障功能未实现而未通过。当前共 23 项，19 项通过；整个 M0 尚未完成。
+测试通过真实本机 HTTP 请求检查普通响应、配置等待、输入校验、请求长度边界、SSE 内容/结束语义、单 token 边界和逐段到达时间，不要求外网/GPU。当前共 24 项，23 项通过；唯一失败为 CLI 启用 http_error 后实际仍返回 200。整个 M0 尚未完成。
 
 ## 已实现：handle_stream 流程复习
 
@@ -63,4 +63,4 @@ data: {"id":"...","object":"chat.completion.chunk","created":0,"model":"mock-mod
 
 ## 下一项：M0.2b1 生成前 503
 
-按 [故障任务说明](../../docs/m0-failure-task.md) 增加 failure_mode 配置与 CLI，以及预留成功后 try 内的故障分支。test_faults.py 已写好并确认当前缺少该能力，不要跳过测试或将红色测试当成既有功能退化。
+按 [故障任务说明](../../docs/m0-failure-task.md) 完成配置入口：main 创建 MockConfig 时传入 failure_mode=args.failure_mode，再跑全套回归。503 分支及 finally 释放已有测试通过，不要跳过新增 CLI 端到端测试。
