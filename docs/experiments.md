@@ -1,0 +1,105 @@
+# 环境与实验记录
+
+## E000：启动环境检查（2026-12-08）
+
+性质：环境检查，非性能实验。工作目录 D:\Code\distllm-gateway。
+
+| 检查 | 结果 |
+|---|---|
+| 仓库 | main 无历史提交；初始仅 AGENTS.md，未跟踪；无现有测试 |
+| 系统 | Python platform 报告 Windows 11 10.0.26200；16 逻辑 CPU |
+| Go / Python | go1.27.1 windows/amd64 / Python 3.13.5 |
+| Python 环境 | D:\Anaconda3\python.exe；httpx 0.28.1；无 vllm/torch/fastapi/uvicorn |
+| GPU/CUDA | nvidia-smi、nvcc 不在 PATH；CIM 拒绝访问，实际硬件未确认 |
+| 容器 | Docker CLI 29.9.3、Compose v5.7.0；Linux 引擎管道不存在 |
+| WSL | wsl --list --verbose 返回 E_ACCESSDENIED，发行版情况未知 |
+| 网络 | 以下四个站点 curl HTTP=000，错误为无法解析主机名；仅代表本次终端环境 |
+
+复查命令（PowerShell，工具不存在时会报错，无需据此安装）：
+
+```powershell
+git status --short --branch
+git diff --stat
+git diff --cached --stat
+go version
+python --version
+python -c "import sys, os, platform; print(sys.executable); print(platform.platform()); print(os.cpu_count())"
+python -m pip show vllm torch fastapi uvicorn httpx
+nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader
+nvcc --version
+docker version
+docker compose version
+wsl --list --verbose
+$networkTargets = @('https://github.com/vllm-project/vllm','https://docs.vllm.ai/','https://pypi.org/simple/','https://proxy.golang.org/')
+foreach ($networkTarget in $networkTargets) {
+    curl.exe -I --connect-timeout 5 --max-time 10 --silent --show-error --output NUL --write-out '%{url_effective} HTTP=%{http_code}\n' $networkTarget
+}
+```
+
+## E001：单 mock worker 直连（计划，未运行）
+
+先完成 M0.1 的普通响应与 SSE 正确性，再做 M0.2 的负载基线。当前没有启动命令或请求命令的实际成功记录；实现后补齐，不能将以下配置视为测量数据。
+
+- 类型：CPU mock；无模型推理、无真实 KV 命中。
+- 初始配置建议：ttft_ms=200、token_interval_ms=50、output_tokens=4。
+- M0.1 保存客户端发起、首个非空内容、后续内容和结束时间，使用单调时钟。
+- 先人工 curl，再使用按 SSE 空行边界解析的客户端；网络读取块不能直接当 SSE 事件。
+- M0.2 固定请求 trace 与随机种子，记录容量、故障模式、warmup、重复次数、请求数、到达方式与超时。
+- 输出原始 JSONL：request_id、状态、HTTP 状态、首内容/末内容/总延迟、模拟 token 数、错误类型；不保存原始敏感 prompt。
+- 成功/失败/拒绝/超时/主动取消分别报告；超时在请求失败统计中明确计入，部分输出后断流不计成功。不要只统计成功请求的延迟而省略失败率。
+- TTFT 不计 header、role 或空事件；少于两个内容 token 时 TPOT 为空。当前一事件一模拟 token 的约定仅对 mock 成立。
+- 后续直连与网关比较复用同一配置和请求 trace，记录开销与波动，不预填性能提升数字。
+
+真实 vLLM 实验另建记录，锁定后端版本/commit、模型、tokenizer/chat template、硬件与采样配置后再运行。
+
+## 设计审查追加：实验有效性检查（计划，未运行）
+
+- 固定 TTFT 的 M0 worker 只能验证协议与代理开销，无法验证 Prefix-Aware 的延迟收益。策略模拟需要独立、有界且参数可追溯的缓存/工作量模型；模拟假设与调度器估计分开，避免调度器按照同一公式打分又用该公式证明自己正确。真实收益仍需真实后端实验。
+- Prefix 实验至少包含：无共享前缀（索引纯开销）、共享前缀（潜在收益）、热点倾斜（局部性反而增加等待）、淘汰/重启（估计失效）。短 prompt/长 decode 场景不应预设前缀路由有利。
+- 真实缓存 counter 按实验窗口取增量，处理 worker 重启/计数器重置；多个 worker 的命中率按总命中量/总合格量计算，不简单平均百分比。无逐请求遥测时只报告聚合观察，不声称每次路由已证实命中。
+- 开放环必须记录计划发送时间和实际发送时间；负载生成器达到并发上限时不能静默延迟请求、把实验变为闭环。记录发压端限流/调度滞后；只统计已发请求会漏掉负载不足问题。
+- 性能对照须控制真实后端配置、输出长度、采样、缓存冷热、GPU 总资源和请求 trace。消融分别关闭前缀项、负载项、预测与准入，避免把更多资源的收益算作策略收益。
+- Goodput 以预先声明的测量窗口和联合 TTFT/TPOT SLO 定义，超时/失败/拒绝不算成功；明确 warmup 与窗口边界/排空处理。初版只预测 TTFT 时，TPOT 仍独立测量。
+- 误拒绝没有天然可观测的反事实标签；需要可控模拟 oracle、隔离重放或抽样对照，并说明它们受时变负载影响。不能直接把所有拒绝算作误拒绝或正确拒绝。
+- P99 需报告样本数和重复波动，少量请求只作功能探测；发压机/worker 同机资源争用单列为局限。
+
+## E002：M0.1 HTTP 脚手架验收（2026-12-08，已运行）
+
+性质：正确性测试与 CLI 冒烟，非性能实验。Python 3.13.5 标准库，本机回环，无模型/GPU。
+
+```powershell
+python -B -m unittest discover -s workers/mock -p 'test_*.py' -v
+python -B workers/mock/server.py --port 8001 --ttft-ms 200 --token-interval-ms 50 --output-tokens 4
+```
+
+启动命令需单独终端保持运行；另一终端执行：
+
+```powershell
+curl.exe --fail-with-body --max-time 5 http://127.0.0.1:8001/v1/chat/completions -H 'Content-Type: application/json' --data-binary '@workers/mock/request.json'
+```
+
+实测结果：
+
+- 8 项 unittest 全通过。普通响应测试使用 ttft_ms=0、token_interval_ms=0、output_tokens=3；等待测试使用 60/30/3，检查完整响应前至少经过约定等待，不以精确毫秒作为验收。
+- CLI 冒烟实际使用 --port 0（系统分配空闲端口）、0/0/4 参数，通过启动输出获取 endpoint，再执行上面的 curl 请求；content 为 mock_0 mock_1 mock_2 mock_3。
+- 临时将请求对象 stream 设为 true，curl 观察到 HTTP 501 和 stream_not_implemented；原 request.json 保持 false。临时 worker 进程验证后关闭。
+- 沙箱内 socket connect 返回 WinError 10013；本机测试在获准的沙箱外执行，未用跳过测试或 mock socket 冒充成功。
+- SSE、并发容量、失败注入、取消回收和原始负载 JSONL 尚未实现/运行，E001 基线仍未完成。不报告 TTFT 分位数、吞吐或缓存收益。
+
+## E003：用户 SSE 实现审查（2026-12-08，未通过）
+
+执行 E002 的 unittest 命令，通过获准的沙箱外本机回环运行：8 项中 7 通过、test_stream_is_explicitly_unimplemented 失败（200 != 501）。该测试仍是旧契约，不是有效的 SSE 验收。
+
+同次请求的 worker traceback 为 server.py:180 的字符串解包 ValueError；响应头已先发出 HTTP 200，但没有生成有效内容事件。HTTP 状态成功不能证明流成功。
+
+静态审查另发现两处 send_json 应为 send_event；该问题当前被解包异常遮蔽，未声称已在真实流中走到。用户修复后再验收事件边界、内容、唯一 [DONE] 与时间线。本次未修改实现，无性能数据。
+
+## E004：修正后的 SSE 验收（2026-12-08，已通过）
+
+命令仍为 python -B -m unittest discover -s workers/mock -p 'test_*.py' -v。本机真实 HTTP，获准的沙箱外执行，无 GPU/外网；10 项全部通过。
+
+- 普通/流式内容一致；所有 chunk 的 id/created 一致；object/model/choices 正确；只有一个 finish_reason=stop 事件与一个最后的 [DONE]；每帧有 data 前缀及双换行。
+- 单 token 输出仍有完整结束事件；零等待与非零等待配置分别覆盖。
+- 时间线配置：ttft_ms=200、token_interval_ms=200、output_tokens=3。一次实测首内容 201.6 ms，后续间隔 200.7/200.7 ms。客户端使用 monotonic 并按空行记录事件完成时间；测试用宽松的下界检查首段/间隔，观察结果仅为功能探测，不是分位数、吞吐或性能收益。
+- CLI/curl -N 另用 200/50/4 配置、系统分配端口；观察到四个正确内容事件、一个 stop 结束事件、唯一 [DONE]，进程已清理。该探测未保存延迟样本或声称精确 TTFT。
+- 未进行并发容量、断连回收、故障注入与负载基线。M0.2a 下一步测试需求见 m0-capacity-task.md；E001 仍未完成。
